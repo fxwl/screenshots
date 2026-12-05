@@ -21,7 +21,7 @@
     "@sessionmesh/core": "workspace:*",
     "@sessionmesh/shared": "workspace:*",
     "@sessionmesh/storage": "workspace:*",
-    "p-timeout": "^6.1.4",
+    "p-timeout": "^8.1.0",
     "webextension-polyfill": "^0.12.0"
   },
   "devDependencies": {

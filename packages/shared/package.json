@@ -22,7 +22,7 @@
   "dependencies": {
     "@sessionmesh/core": "workspace:*",
     "@sessionmesh/storage": "workspace:*",
-    "p-timeout": "^6.1.4"
+    "p-timeout": "^8.1.0"
   },
   "devDependencies": {
     "@sessionmesh/tsconfig": "workspace:*",
