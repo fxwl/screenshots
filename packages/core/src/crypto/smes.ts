@@ -17,7 +17,7 @@
  * preventing header tampering (flags, epoch, iterations, salt, iv, or AAD) as well as
  * cross-space or cross-path file substitution attacks.
  */
-import pako from 'pako';
+import { gzip, ungzip } from 'pako';
 import type { PayloadEncoding } from '../types';
 import {
   base64ToBytes,
@@ -232,7 +232,7 @@ function encodePayload(obj: unknown, encoding: PayloadEncoding, compress: boolea
   }
   if (compress) {
     flags |= SMES_FLAG_GZIP;
-    rawBytes = pako.gzip(rawBytes);
+    rawBytes = gzip(rawBytes);
   }
   return { bytes: rawBytes, flags };
 }
@@ -241,7 +241,7 @@ function decodePayload<T>(plaintextBytes: Uint8Array, flags: number): T {
   let dataBytes = plaintextBytes;
   if ((flags & SMES_FLAG_GZIP) !== 0) {
     try {
-      dataBytes = pako.ungzip(plaintextBytes);
+      dataBytes = ungzip(plaintextBytes);
     } catch (err) {
       throw new SmesCryptoError('DECRYPT_DECOMPRESS_FAILED', 'Failed to decompress decrypted payload', err);
     }
