@@ -9,3 +9,8 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+    ignore:
+      # Tailwind CSS v4 is a breaking rewrite (@tailwindcss/postcss, CSS-first theme config, tailwindcss-animate replacement);
+      # defer major upgrades until a dedicated UI migration is planned.
+      - dependency-name: "tailwindcss"
+        update-types: ["version-update:semver-major"]
