@@ -225,3 +225,5 @@ SessionMesh operates strictly between your browser and your own chosen storage b
 ## License
 
 [MIT](./LICENSE)
+
+支持社区：https://linux.do/

@@ -225,3 +225,5 @@ SessionMesh 仅在你的浏览器与你自行配置的存储后端（WebDAV、S3
 ## 开源协议
 
 本项目基于 [MIT](./LICENSE) 协议开源。
+
+支持社区：https://linux.do/
