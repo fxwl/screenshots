@@ -1493,6 +1493,9 @@ export function OnboardingWizard({
                           }}
                           placeholder="默认同步空间"
                         />
+                        <p className="text-[11px] text-muted-foreground">
+                          空间名称会写入远端 space-info.txt 用于跨设备自动发现，请勿包含密码或敏感信息
+                        </p>
                       </div>
                     </div>
                   ) : null}

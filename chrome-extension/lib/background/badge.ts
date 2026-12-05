@@ -211,7 +211,7 @@ export function updateBadgeFromStatus(summary: SyncStatusSummary): void {
     setActionTitleInternal(
       isEn
         ? `SessionMesh${spaceLabel} — ${summary.status === 'DECRYPT_ERROR' ? 'Master password check failed' : 'Storage auth failed'}`
-        : `SessionMesh${spaceLabel} — ${summary.status === 'DECRYPT_ERROR' ? '加密密码校验失败' : 'WebDAV 认证失败'}`,
+        : `SessionMesh${spaceLabel} — ${summary.status === 'DECRYPT_ERROR' ? '加密密码校验失败' : '存储认证失败'}`,
     );
     return;
   }
@@ -272,9 +272,7 @@ export function updateBadgeFromStatus(summary: SyncStatusSummary): void {
   clearBadge();
   if (!summary.configured || summary.status === 'UNCONFIGURED') {
     setActionTitleInternal(
-      isEn
-        ? 'SessionMesh — Click to set up encrypted multi-device sync'
-        : 'SessionMesh — 点击开始配置 WebDAV 多设备同步',
+      isEn ? 'SessionMesh — Click to set up encrypted multi-device sync' : 'SessionMesh — 点击开始配置加密多设备同步',
     );
   } else if (summary.status === 'PENDING') {
     setActionTitleInternal(
@@ -312,7 +310,7 @@ export function updateBadgeForTab(params: {
     setActionTitleInternal(
       isEn
         ? `SessionMesh${spaceLabel} — ${summary.status === 'DECRYPT_ERROR' ? 'Master password check failed' : 'Storage auth failed'}`
-        : `SessionMesh${spaceLabel} — ${summary.status === 'DECRYPT_ERROR' ? '加密密码校验失败' : 'WebDAV 认证失败'}`,
+        : `SessionMesh${spaceLabel} — ${summary.status === 'DECRYPT_ERROR' ? '加密密码校验失败' : '存储认证失败'}`,
       tabId,
     );
     return;
@@ -433,9 +431,7 @@ export function updateBadgeForTab(params: {
   clearBadgeInternal(tabId);
   if (!summary.configured || summary.status === 'UNCONFIGURED') {
     setActionTitleInternal(
-      isEn
-        ? 'SessionMesh — Click to set up encrypted multi-device sync'
-        : 'SessionMesh — 点击开始配置 WebDAV 多设备同步',
+      isEn ? 'SessionMesh — Click to set up encrypted multi-device sync' : 'SessionMesh — 点击开始配置加密多设备同步',
       tabId,
     );
   } else if (siteSummary && activeTrack && isManagedBinding) {

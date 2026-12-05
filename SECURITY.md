@@ -19,7 +19,7 @@
 SessionMesh handles highly sensitive browser authentication artifacts (cookies and `localStorage`). Its security model enforces:
 
 - **Client-Side End-to-End Encryption (SMES v2)**: Every payload uploaded to WebDAV is authenticated-encrypted locally using Web Crypto API (`AES-256-GCM`, header & remote path bound as AAD, `PBKDF2-SHA256` with 200,000 iterations for master password derivation, `HKDF-SHA256` per-file keys).
-- **Opaque Remote Metadata**: Remote WebDAV directory and file names use deterministic hashes / opaque IDs rather than plaintext site domains or cookie names.
+- **Opaque Remote Metadata**: Remote directory and file names use deterministic hashes / opaque IDs rather than plaintext site domains or cookie names. Only a lightweight `space-info.txt` hint stores the space ID and display name to allow passwordless space discovery during onboarding (avoid putting secrets in space names).
 - **Non-Extractable Local Key Vault**: Master passwords are never written to disk in plaintext. Space data encryption keys (DEKs) are wrapped locally using an `extractable: false` AES-256-GCM `CryptoKey` in IndexedDB, and can be confined strictly to `chrome.storage.session` via **Session Lock**.
 - **HTTPS-Only WebDAV**: Non-HTTPS WebDAV endpoints are blocked by default (explicit loopback override allowed only for `127.0.0.1` / `localhost` development).
 - **Dual-Layer Blacklist**: Space-wide and device-only blacklists (including built-in presets for banking, payment, password managers, and self-WebDAV endpoints) take strict precedence over all sync rules.
@@ -59,7 +59,7 @@ We aim to acknowledge reports within 72 hours and coordinate a fix before public
 SessionMesh 处理浏览器登录态等高敏数据，在架构层面强制遵循以下安全保障：
 
 - **客户端端到端加密（SMES v2）**：所有上传至 WebDAV 的文件均在浏览器本地完成认证加密（`AES-256-GCM` 并将文件头与远端路径绑定为 AAD，`PBKDF2-SHA256` 200,000 次迭代派生主密钥，单文件 `HKDF-SHA256` 独立密钥）。
-- **远端路径不透明化**：WebDAV 上的目录与文件名采用哈希 / 不透明标识，绝不暴露网站域名或 Cookie 名称。
+- **远端路径不透明化**：远端目录与文件名采用哈希 / 不透明标识，绝不暴露网站域名或 Cookie 名称；仅 `space-info.txt` 用于存储空间 ID 与显示名称以便向导自动发现（请勿在空间名称中填写敏感信息）。
 - **本地不可导出密钥库**：主加密密码永不以明文落盘；空间 DEK 由 `extractable: false` 的本地 AES-256-GCM 密钥封装，并可开启**会话锁定（Session Lock）**仅驻留于 `chrome.storage.session`。
 - **强制 HTTPS WebDAV**：默认拒绝明文 `http://` 地址（仅本机回环调试允许手动放行）。
 - **双层黑名单高优先级隔离**：空间级与本机级黑名单（含网银、支付、密码管理器与 WebDAV 自身后台预设）优先级高于一切同步规则。

@@ -13,6 +13,7 @@ export {
   type DirectoryHandleResolver,
   type StorageAdapterOptions,
   type StorageAdapterFactoryOptions,
+  resolveRootAndSubSegments,
 } from './types';
 
 export { WebDAVStorageAdapter } from './webdavAdapter';

@@ -8,6 +8,7 @@ import type { WebDAVConfig, WebDAVResourceStat } from '../types';
 import { base64ToBytes, bytesToBase64, bytesToUtf8, utf8ToBytes } from '../crypto/encoding';
 import { createHttpStatusError, WebDAVHttpError } from './errors';
 import { normalizeEtag, parseWebDAVMultistatusXml } from './xml';
+import { resolveRootAndSubSegments } from '../storage-providers/types';
 
 export interface WebDAVClientOptions {
   fetchImpl?: typeof fetch;
@@ -180,11 +181,14 @@ export class WebDAVClient {
   }
 
   private resolveTarget(subPath = '', trailingSlash = false): { url: string; displayPath: string; basePath: string } {
-    const { origin, mountSegments, rootSegments, basePath } = this.getParsedBase();
+    const { origin, mountSegments, rootSegments } = this.getParsedBase();
     const wireSubPath = this.toWireSubPath(subPath);
     const subSegments = splitCleanSegments(wireSubPath);
-    const url = this.buildUrlFromSegments(origin, [...mountSegments, ...rootSegments, ...subSegments], trailingSlash);
+    const { effectiveRootSegments, joinedSegments } = resolveRootAndSubSegments(rootSegments, subSegments);
+    const url = this.buildUrlFromSegments(origin, [...mountSegments, ...joinedSegments], trailingSlash);
     const displayPath = subSegments.length > 0 ? `/${subSegments.join('/')}` : '/';
+    const allEffectiveBase = [...mountSegments, ...effectiveRootSegments];
+    const basePath = allEffectiveBase.length > 0 ? `/${allEffectiveBase.join('/')}` : '/';
     return { url, displayPath, basePath };
   }
 
@@ -436,7 +440,7 @@ export class WebDAVClient {
       }
     };
 
-    const relativeToMount = [...rootSegments, ...subSegments];
+    const { joinedSegments: relativeToMount } = resolveRootAndSubSegments(rootSegments, subSegments);
     if (relativeToMount.length === 0) {
       if (mountSegments.length > 0) {
         await ensureMountSegments();

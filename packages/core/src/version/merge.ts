@@ -153,8 +153,9 @@ function buildConflictRecord<T extends SyncRecord>(params: {
   remoteRecord: T;
   winningSide: 'local' | 'remote';
   resolvedRecord: T;
+  resolved?: boolean;
 }): ConflictRecord {
-  const { spaceId, localRecord, remoteRecord, winningSide, resolvedRecord } = params;
+  const { spaceId, localRecord, remoteRecord, winningSide, resolvedRecord, resolved = false } = params;
   return {
     conflictId: buildConflictId(
       resolvedRecord.logicalId,
@@ -171,7 +172,7 @@ function buildConflictRecord<T extends SyncRecord>(params: {
     winningSide,
     resolvedRecord,
     detectedAt: Date.now(),
-    resolved: false,
+    resolved,
     resolvedBy: 'auto',
   };
 }
@@ -285,8 +286,8 @@ export function resolveItemMerge<T extends SyncRecord>(params: {
     const localIsPrimary = Boolean(primaryId && localSide.record.sourceDevice === primaryId);
     const remoteIsPrimary = Boolean(primaryId && remoteSide.record.sourceDevice === primaryId);
     const hlcCmp = compareHlcDeterministic(localSide.version, remoteSide.version);
-    const localWins =
-      localIsPrimary !== remoteIsPrimary ? localIsPrimary : hlcCmp >= 0;
+    const decidedByPrimary = localIsPrimary !== remoteIsPrimary;
+    const localWins = decidedByPrimary ? localIsPrimary : hlcCmp >= 0;
     const winningSide: 'local' | 'remote' = localWins ? 'local' : 'remote';
     const resolvedRecord = localWins ? localSide.record : remoteSide.record;
 
@@ -300,6 +301,7 @@ export function resolveItemMerge<T extends SyncRecord>(params: {
         remoteRecord: remoteSide.record,
         winningSide,
         resolvedRecord,
+        resolved: decidedByPrimary,
       }),
       changedLocal: !localWins,
     };
@@ -337,8 +339,8 @@ export function resolveItemMerge<T extends SyncRecord>(params: {
       localSide.tombstone,
     );
 
-    const localTombstoneWins =
-      localIsPrimary !== remoteIsPrimary ? localIsPrimary : hlcCmp >= 0;
+    const decidedByPrimary = localIsPrimary !== remoteIsPrimary;
+    const localTombstoneWins = decidedByPrimary ? localIsPrimary : hlcCmp >= 0;
 
     if (localTombstoneWins) {
       return {
@@ -351,6 +353,7 @@ export function resolveItemMerge<T extends SyncRecord>(params: {
           remoteRecord: remoteSide.record,
           winningSide: 'local',
           resolvedRecord: localPlaceholder,
+          resolved: decidedByPrimary,
         }),
         changedLocal: false,
       };
@@ -366,6 +369,7 @@ export function resolveItemMerge<T extends SyncRecord>(params: {
         remoteRecord: remoteSide.record,
         winningSide: 'remote',
         resolvedRecord: remoteSide.record,
+        resolved: decidedByPrimary,
       }),
       changedLocal: true,
     };
@@ -403,8 +407,8 @@ export function resolveItemMerge<T extends SyncRecord>(params: {
       remoteSide.tombstone,
     );
 
-    const localRecordWins =
-      localIsPrimary !== remoteIsPrimary ? localIsPrimary : hlcCmp > 0;
+    const decidedByPrimary = localIsPrimary !== remoteIsPrimary;
+    const localRecordWins = decidedByPrimary ? localIsPrimary : hlcCmp > 0;
 
     if (localRecordWins) {
       return {
@@ -417,6 +421,7 @@ export function resolveItemMerge<T extends SyncRecord>(params: {
           remoteRecord: remotePlaceholder,
           winningSide: 'local',
           resolvedRecord: localSide.record,
+          resolved: decidedByPrimary,
         }),
         changedLocal: false,
       };
@@ -432,6 +437,7 @@ export function resolveItemMerge<T extends SyncRecord>(params: {
         remoteRecord: remotePlaceholder,
         winningSide: 'remote',
         resolvedRecord: remotePlaceholder,
+        resolved: decidedByPrimary,
       }),
       changedLocal: true,
     };

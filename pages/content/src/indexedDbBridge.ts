@@ -312,6 +312,7 @@ function readRecordsFromStore(params: {
 
         const byteLength = utf8ByteLength(keyRes.encodedKey) + valRes.byteLength;
         if (bytesUsed + byteLength > remainingBytes) {
+          bytesUsed += byteLength;
           quotaExceeded = true;
           try {
             tx.abort();

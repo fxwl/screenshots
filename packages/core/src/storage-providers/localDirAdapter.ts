@@ -16,6 +16,7 @@ import {
   buildCapabilityReport,
   createCapabilityChecksTemplate,
   describeAdapterError,
+  resolveRootAndSubSegments,
   splitCleanStorageSegments,
   type DirectoryHandleResolver,
   type StorageAdapterOptions,
@@ -114,6 +115,17 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
     return splitCleanStorageSegments(this.config.rootPrefix, 'Local Directory');
   }
 
+  private resolveTargetSegments(subPath: string): {
+    rootSegments: string[];
+    subSegments: string[];
+    joinedSegments: string[];
+  } {
+    const rawRoot = this.getRootSegments();
+    const subSegments = splitCleanStorageSegments(subPath, 'Local Directory');
+    const { effectiveRootSegments, joinedSegments } = resolveRootAndSubSegments(rawRoot, subSegments);
+    return { rootSegments: effectiveRootSegments, subSegments, joinedSegments };
+  }
+
   private async getAuthorizedRootHandle(phase: string): Promise<VirtualDirectoryHandle> {
     this.validateConfig();
     if (!this.resolveDirectoryHandle) {
@@ -138,13 +150,13 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
       throw makePermissionError(phase);
     }
     if (isNotFoundDomError(err)) {
-      throw createHttpStatusError(404, phase, displayPath);
+      throw createHttpStatusError(404, phase, displayPath, undefined, 'Local Directory');
     }
     if (isTypeMismatchDomError(err)) {
-      throw createHttpStatusError(409, phase, displayPath);
+      throw createHttpStatusError(409, phase, displayPath, undefined, 'Local Directory');
     }
     if (isQuotaDomError(err)) {
-      throw createHttpStatusError(507, phase, displayPath);
+      throw createHttpStatusError(507, phase, displayPath, undefined, 'Local Directory');
     }
     throw new WebDAVHttpError({
       status: 500,
@@ -202,9 +214,8 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
 
   async ensureDir(subPath: string): Promise<void> {
     const root = await this.getAuthorizedRootHandle('ensureDir');
-    const rootSegments = this.getRootSegments();
-    const subSegments = splitCleanStorageSegments(subPath, 'Local Directory');
-    await this.traverseDir(root, [...rootSegments, ...subSegments], true, 'ensureDir');
+    const { joinedSegments } = this.resolveTargetSegments(subPath);
+    await this.traverseDir(root, joinedSegments, true, 'ensureDir');
   }
 
   async list(subPath: string, depth: 0 | 1 = 1): Promise<RemoteObjectStat[]> {
@@ -214,9 +225,8 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
     }
 
     const root = await this.getAuthorizedRootHandle('list');
-    const rootSegments = this.getRootSegments();
-    const subSegments = splitCleanStorageSegments(subPath, 'Local Directory');
-    const targetDir = await this.traverseDir(root, [...rootSegments, ...subSegments], false, 'list');
+    const { subSegments, joinedSegments } = this.resolveTargetSegments(subPath);
+    const targetDir = await this.traverseDir(root, joinedSegments, false, 'list');
     if (!targetDir) {
       return [];
     }
@@ -251,8 +261,7 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
 
   async stat(subPath: string): Promise<RemoteObjectStat | null> {
     const root = await this.getAuthorizedRootHandle('stat');
-    const rootSegments = this.getRootSegments();
-    const subSegments = splitCleanStorageSegments(subPath, 'Local Directory');
+    const { rootSegments, subSegments, joinedSegments } = this.resolveTargetSegments(subPath);
 
     if (subSegments.length === 0) {
       if (rootSegments.length === 0) {
@@ -262,8 +271,8 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
       return rootDir ? { path: '/', name: '', isCollection: true, size: 0, status: 200 } : null;
     }
 
-    const parentSegments = [...rootSegments, ...subSegments.slice(0, -1)];
-    const targetName = subSegments[subSegments.length - 1];
+    const parentSegments = joinedSegments.slice(0, -1);
+    const targetName = joinedSegments[joinedSegments.length - 1];
     const relPath = `/${subSegments.join('/')}`;
     const parentDir = await this.traverseDir(root, parentSegments, false, 'stat');
     if (!parentDir) {
@@ -313,16 +322,15 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
     status: number;
   }> {
     const root = await this.getAuthorizedRootHandle('getBytes');
-    const rootSegments = this.getRootSegments();
-    const subSegments = splitCleanStorageSegments(subPath, 'Local Directory');
+    const { subSegments, joinedSegments } = this.resolveTargetSegments(subPath);
     if (subSegments.length === 0) {
-      throw createHttpStatusError(400, 'getBytes', '/');
+      throw createHttpStatusError(400, 'getBytes', '/', undefined, 'Local Directory');
     }
 
     const relPath = `/${subSegments.join('/')}`;
-    const parentDir = await this.traverseDir(root, [...rootSegments, ...subSegments.slice(0, -1)], false, 'getBytes');
+    const parentDir = await this.traverseDir(root, joinedSegments.slice(0, -1), false, 'getBytes');
     if (!parentDir) {
-      throw createHttpStatusError(404, 'getBytes', relPath);
+      throw createHttpStatusError(404, 'getBytes', relPath, undefined, 'Local Directory');
     }
 
     const targetName = subSegments[subSegments.length - 1];
@@ -354,16 +362,15 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
     options?: { ifMatch?: string; ifNoneMatchStar?: boolean; contentType?: string },
   ): Promise<{ etag?: string; status: number }> {
     const root = await this.getAuthorizedRootHandle('putBytes');
-    const rootSegments = this.getRootSegments();
-    const subSegments = splitCleanStorageSegments(subPath, 'Local Directory');
+    const { subSegments, joinedSegments } = this.resolveTargetSegments(subPath);
     if (subSegments.length === 0) {
-      throw createHttpStatusError(400, 'putBytes', '/');
+      throw createHttpStatusError(400, 'putBytes', '/', undefined, 'Local Directory');
     }
 
     const relPath = `/${subSegments.join('/')}`;
-    const parentDir = await this.traverseDir(root, [...rootSegments, ...subSegments.slice(0, -1)], true, 'putBytes');
+    const parentDir = await this.traverseDir(root, joinedSegments.slice(0, -1), true, 'putBytes');
     if (!parentDir) {
-      throw createHttpStatusError(409, 'putBytes', relPath);
+      throw createHttpStatusError(409, 'putBytes', relPath, undefined, 'Local Directory');
     }
 
     const targetName = subSegments[subSegments.length - 1];
@@ -385,15 +392,15 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
     }
 
     if (options?.ifNoneMatchStar && existed) {
-      throw createHttpStatusError(412, 'putBytes', relPath);
+      throw createHttpStatusError(412, 'putBytes', relPath, undefined, 'Local Directory');
     }
     if (options?.ifMatch) {
       const expected = normalizeEtag(options.ifMatch) ?? options.ifMatch;
       if (!existed) {
-        throw createHttpStatusError(412, 'putBytes', relPath);
+        throw createHttpStatusError(412, 'putBytes', relPath, undefined, 'Local Directory');
       }
       if (expected !== '*' && expected !== existingEtag) {
-        throw createHttpStatusError(412, 'putBytes', relPath);
+        throw createHttpStatusError(412, 'putBytes', relPath, undefined, 'Local Directory');
       }
     }
 
@@ -414,8 +421,7 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
 
   async delete(subPath: string, options?: { ifMatch?: string; isCollection?: boolean }): Promise<void> {
     const root = await this.getAuthorizedRootHandle('delete');
-    const rootSegments = this.getRootSegments();
-    const subSegments = splitCleanStorageSegments(subPath, 'Local Directory');
+    const { rootSegments, subSegments, joinedSegments } = this.resolveTargetSegments(subPath);
     if (subSegments.length === 0) {
       if (rootSegments.length === 0) return;
       const parentOfRoot = await this.traverseDir(root, rootSegments.slice(0, -1), false, 'delete');
@@ -431,25 +437,25 @@ export class LocalDirectoryStorageAdapter implements RemoteStorageAdapter {
     }
 
     const relPath = `/${subSegments.join('/')}`;
-    const parentDir = await this.traverseDir(root, [...rootSegments, ...subSegments.slice(0, -1)], false, 'delete');
+    const parentDir = await this.traverseDir(root, joinedSegments.slice(0, -1), false, 'delete');
     if (!parentDir) {
       return;
     }
 
-    const targetName = subSegments[subSegments.length - 1];
+    const targetName = joinedSegments[joinedSegments.length - 1];
     if (options?.ifMatch) {
       try {
         const fh = await parentDir.getFileHandle(targetName, { create: false });
         const { stat } = await this.computeFileStat(fh, relPath, targetName);
         const expected = normalizeEtag(options.ifMatch) ?? options.ifMatch;
         if (expected !== '*' && expected !== stat.etag) {
-          throw createHttpStatusError(412, 'delete', relPath);
+          throw createHttpStatusError(412, 'delete', relPath, undefined, 'Local Directory');
         }
       } catch (err) {
         if (err instanceof WebDAVHttpError) throw err;
         if (isPermissionDomError(err)) throw makePermissionError('delete');
         if (isNotFoundDomError(err)) {
-          throw createHttpStatusError(412, 'delete', relPath);
+          throw createHttpStatusError(412, 'delete', relPath, undefined, 'Local Directory');
         }
         this.wrapFsError(err, 'delete', relPath);
       }

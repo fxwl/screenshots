@@ -80,6 +80,33 @@ export function splitCleanStorageSegments(pathStr: string, providerLabel = 'stor
   return out;
 }
 
+/**
+ * Joins configured root segments (e.g. `['SessionMesh']`) with logical sub-path segments
+ * (e.g. `['SessionMesh', 'v1', 'spaces', ...]`) without creating redundant double
+ * `SessionMesh/SessionMesh/...` nesting when `rootSegments` already ends with `SessionMesh`.
+ */
+export function resolveRootAndSubSegments(
+  rootSegments: string[],
+  subSegments: string[],
+): { effectiveRootSegments: string[]; joinedSegments: string[] } {
+  if (
+    rootSegments.length > 0 &&
+    subSegments.length > 0 &&
+    rootSegments[rootSegments.length - 1] === 'SessionMesh' &&
+    subSegments[0] === 'SessionMesh'
+  ) {
+    const effectiveRootSegments = rootSegments.slice(0, -1);
+    return {
+      effectiveRootSegments,
+      joinedSegments: [...effectiveRootSegments, ...subSegments],
+    };
+  }
+  return {
+    effectiveRootSegments: rootSegments,
+    joinedSegments: [...rootSegments, ...subSegments],
+  };
+}
+
 export function validateHttpsEndpoint(
   rawUrl: string,
   allowInsecureLocalhostForTesting: boolean | undefined,

@@ -20,6 +20,7 @@ import {
   describeAdapterError,
   isLocalhostHostname,
   performTimedFetch,
+  resolveRootAndSubSegments,
   splitCleanStorageSegments,
   validateHttpsEndpoint,
   type StorageAdapterOptions,
@@ -455,7 +456,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
       });
 
       if (response.status < 200 || response.status >= 300) {
-        throw createHttpStatusError(response.status, 'list', displayPath, response.headers.get('retry-after'));
+        throw createHttpStatusError(response.status, 'list', displayPath, response.headers.get('retry-after'), 'S3');
       }
 
       const xmlText = await response.text();
@@ -480,9 +481,12 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
     const { rootSegments } = this.getResolvedParams();
     const subSegments = splitCleanStorageSegments(subPath, 'S3');
     const subNorm = subSegments.join('/');
-    const prefixSegments = [...rootSegments, ...subSegments];
+    const { effectiveRootSegments, joinedSegments: prefixSegments } = resolveRootAndSubSegments(
+      rootSegments,
+      subSegments,
+    );
     const prefix = prefixSegments.length > 0 ? `${prefixSegments.join('/')}/` : '';
-    const rootBasePrefix = rootSegments.length > 0 ? `${rootSegments.join('/')}/` : '';
+    const rootBasePrefix = effectiveRootSegments.length > 0 ? `${effectiveRootSegments.join('/')}/` : '';
 
     const { contents, commonPrefixes } = await this.listObjectsV2All(prefix, '/');
     const byPath = new Map<string, RemoteObjectStat>();
@@ -491,7 +495,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
       if (rootBasePrefix && rawKey.startsWith(rootBasePrefix)) {
         return rawKey.slice(rootBasePrefix.length);
       }
-      if (rootBasePrefix && rawKey === rootSegments.join('/')) {
+      if (rootBasePrefix && rawKey === effectiveRootSegments.join('/')) {
         return '';
       }
       return rawKey;
@@ -563,7 +567,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
       });
       if (response.status === 404) return null;
       if (response.status < 200 || response.status >= 300) {
-        throw createHttpStatusError(response.status, 'stat', displayPath, response.headers.get('retry-after'));
+        throw createHttpStatusError(response.status, 'stat', displayPath, response.headers.get('retry-after'), 'S3');
       }
       return {
         path: '/',
@@ -574,9 +578,10 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
       };
     }
 
+    const { joinedSegments: statKeySegments } = resolveRootAndSubSegments(rootSegments, subSegments);
     const { response, displayPath } = await this.signedFetch({
       method: 'HEAD',
-      keySegments: [...rootSegments, ...subSegments],
+      keySegments: statKeySegments,
       phase: 'stat',
     });
 
@@ -584,7 +589,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
       return null;
     }
     if (response.status < 200 || response.status >= 300) {
-      throw createHttpStatusError(response.status, 'stat', displayPath, response.headers.get('retry-after'));
+      throw createHttpStatusError(response.status, 'stat', displayPath, response.headers.get('retry-after'), 'S3');
     }
 
     const sizeHeader = response.headers.get('content-length');
@@ -614,7 +619,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
   }> {
     const { rootSegments } = this.getResolvedParams();
     const subSegments = splitCleanStorageSegments(subPath, 'S3');
-    const keySegments = [...rootSegments, ...subSegments];
+    const { joinedSegments: keySegments } = resolveRootAndSubSegments(rootSegments, subSegments);
 
     const headers: Record<string, string> = {};
     if (options?.ifNoneMatch) {
@@ -651,7 +656,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
     }
 
     if (response.status < 200 || response.status >= 300) {
-      throw createHttpStatusError(response.status, 'getBytes', displayPath, response.headers.get('retry-after'));
+      throw createHttpStatusError(response.status, 'getBytes', displayPath, response.headers.get('retry-after'), 'S3');
     }
 
     const buf = await response.arrayBuffer();
@@ -670,7 +675,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
   ): Promise<{ etag?: string; status: number }> {
     const { rootSegments } = this.getResolvedParams();
     const subSegments = splitCleanStorageSegments(subPath, 'S3');
-    const keySegments = [...rootSegments, ...subSegments];
+    const { joinedSegments: keySegments } = resolveRootAndSubSegments(rootSegments, subSegments);
     const effectiveContentType = options?.contentType ?? 'application/octet-stream';
 
     const headers: Record<string, string> = {
@@ -707,7 +712,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
     }
 
     if (response.status !== 200 && response.status !== 201 && response.status !== 202 && response.status !== 204) {
-      throw createHttpStatusError(response.status, 'putBytes', displayPath, response.headers.get('retry-after'));
+      throw createHttpStatusError(response.status, 'putBytes', displayPath, response.headers.get('retry-after'), 'S3');
     }
 
     return {
@@ -721,7 +726,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
     const subSegments = splitCleanStorageSegments(subPath, 'S3');
 
     if (options?.isCollection) {
-      const prefixSegments = [...rootSegments, ...subSegments];
+      const { joinedSegments: prefixSegments } = resolveRootAndSubSegments(rootSegments, subSegments);
       const prefix = prefixSegments.length > 0 ? `${prefixSegments.join('/')}/` : '';
       const { contents } = await this.listObjectsV2All(prefix);
       for (const item of contents) {
@@ -737,13 +742,13 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
           response.status !== 204 &&
           response.status !== 404
         ) {
-          throw createHttpStatusError(response.status, 'delete', displayPath, response.headers.get('retry-after'));
+          throw createHttpStatusError(response.status, 'delete', displayPath, response.headers.get('retry-after'), 'S3');
         }
       }
       return;
     }
 
-    const keySegments = [...rootSegments, ...subSegments];
+    const { joinedSegments: keySegments } = resolveRootAndSubSegments(rootSegments, subSegments);
     const headers: Record<string, string> = {};
     if (options?.ifMatch) {
       const normalized = normalizeEtag(options.ifMatch) ?? options.ifMatch;
@@ -776,7 +781,7 @@ export class S3StorageAdapter implements RemoteStorageAdapter {
       return;
     }
 
-    throw createHttpStatusError(response.status, 'delete', displayPath, response.headers.get('retry-after'));
+    throw createHttpStatusError(response.status, 'delete', displayPath, response.headers.get('retry-after'), 'S3');
   }
 
   async checkCapabilities(): Promise<CapabilityReport> {

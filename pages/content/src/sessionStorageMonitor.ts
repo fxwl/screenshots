@@ -30,7 +30,7 @@ function matchesAllowlist(key: string, allowlist?: string[]): boolean {
     if (rule.endsWith('*')) {
       const prefix = rule.slice(0, -1);
       if (key.startsWith(prefix)) return true;
-    } else if (key === rule || key.startsWith(rule)) {
+    } else if (key === rule) {
       return true;
     }
   }

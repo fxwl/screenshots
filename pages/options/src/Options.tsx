@@ -266,7 +266,15 @@ const Options = () => {
         errorCode?: string;
       }>({ type: 'SYNC_NOW' });
       if (res?.errorMessage) {
-        toast.warning(`远端存储暂时繁忙，系统将继续后台自动退避重试：${res.errorMessage}`);
+        if (
+          res.errorCode === 'SESSION_LOCKED' ||
+          res.errorCode === 'ERR_DECRYPT_FAILED' ||
+          res.errorCode === 'DEVICE_REVOKED'
+        ) {
+          toast.warning(res.errorMessage);
+        } else {
+          toast.warning(`远端存储暂时繁忙，系统将继续后台自动退避重试：${res.errorMessage}`);
+        }
       } else {
         const applied = res?.appliedCookies ?? 0;
         const refreshHint = applied > 0 && !settings?.autoRefresh ? '，刷新对应网页即可生效' : '';

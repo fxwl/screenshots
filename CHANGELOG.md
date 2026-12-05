@@ -2,6 +2,16 @@
 
 All notable changes to **SessionMesh** will be documented in this file.
 
+## [1.4.0] - 2026-12-05
+
+### Improved & Fixed
+
+- **QA Regression Hardening (`BUG-01` .. `BUG-12`)**:
+  - **Multi-Device Blacklist & Device State Sync**: Joining an existing space inherits `spaceBlacklist` cleanly without duplicating general presets into `deviceBlacklist` (`BUG-01`), remotely unpaused devices (`state=active`) automatically resume syncing (`BUG-02`), and revoked/removed/paused/`pull_only` devices strictly enforce push & peer-rejection guards (`BUG-12`).
+  - **Storage Providers & Path Normalization**: Deduplicated overlapping `/SessionMesh` root paths across WebDAV, S3, and GitHub Gist (`BUG-05`), surfaced accurate provider-specific HTTP error labels for S3 and GitHub Gist (`BUG-08`), and automatically created a baseline snapshot when switching storage backends to prevent false sequence-gap alerts (`BUG-11a`).
+  - **Extended Storage, Conflict & Cookie Validation**: Enforced exact key matching on `sessionStorageKeyAllowlist` rules without trailing `*` wildcards (`BUG-04`), rejected malformed empty-name/domain or control-character cookies on JSON import/upsert (`BUG-03`), marked conflicts auto-decided under `authorityMode=primary_device` as `resolved=true` (`BUG-06`), fixed `IndexedDB` quota warning formatting (`BUG-09`), and surfaced explicit `SESSION_LOCKED` feedback on manual sync while locked (`BUG-11b`).
+  - **Diagnostics & Privacy**: Preserved format hints (`smesh://pair/v1.`) during log scrubbing while redacting live secrets (`BUG-10`), documented plaintext `space-info.txt` discovery hints in UI & `PRIVACY.md`, and added `clipboardWrite` permission for frictionless `Alt+Shift+C` cURL debug copying without per-site permission popups.
+
 ## [1.3.1] - 2026-11-27
 
 ### Improved

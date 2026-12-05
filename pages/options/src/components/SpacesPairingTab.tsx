@@ -604,6 +604,9 @@ export function SpacesPairingTab({ status, onRefreshStatus }: SpacesPairingTabPr
                 onChange={e => setNewSpaceName(e.target.value)}
                 placeholder="例如 公司工作账号"
               />
+              <p className="text-[11px] text-muted-foreground">
+                空间名称会写入远端 space-info.txt 用于跨设备自动发现，请勿包含密码或敏感信息
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label>端到端加密密码（至少 6 位）*</Label>

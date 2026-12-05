@@ -41,8 +41,15 @@ export function scrubSensitiveText(text: string, extraSecrets?: string[]): strin
   }
 
   // 2. Pairing & session-share codes: smesh://pair/v1.<base64url>, smesh://share/v1.<base64url>
-  out = out.replace(/smesh:\/\/pair\/[^\s"'<>]+/gi, 'smesh://pair/[REDACTED]');
-  out = out.replace(/smesh:\/\/share\/[^\s"'<>]+/gi, 'smesh://share/[REDACTED]');
+  // Preserve format hints like `"smesh://pair/v1."` or `"smesh://pair/..."` while scrubbing real payloads.
+  out = out.replace(
+    /smesh:\/\/pair\/(?:v\d+\.[A-Za-z0-9\-._~+/=]+|(?!v\d+\.(?:["'\s,;)\]]|$)|\.{3}(?:["'\s,;)\]]|$))[^\s"'<>]+)/gi,
+    'smesh://pair/[REDACTED]',
+  );
+  out = out.replace(
+    /smesh:\/\/share\/(?:v\d+\.[A-Za-z0-9\-._~+/=]+|(?!v\d+\.(?:["'\s,;)\]]|$)|\.{3}(?:["'\s,;)\]]|$))[^\s"'<>]+)/gi,
+    'smesh://share/[REDACTED]',
+  );
 
   // 3. URL embedded credentials: https://user:pass@host
   out = out.replace(/(https?:\/\/)([^/\s:@]+):([^/\s@]+)@/gi, '$1[REDACTED]@');
@@ -148,7 +155,7 @@ export function toStructuredError(
         retryable: false,
         suggestion:
           obj.suggestion ||
-          'WebDAV 认证失败（401），请检查用户名、密码或应用专用密码。本地与云端数据均安全保留。',
+          '远端存储认证失败（401），请检查账号凭据、应用专用密码或访问令牌。本地与云端数据均安全保留。',
         timestamp: now,
       };
     }
@@ -162,7 +169,7 @@ export function toStructuredError(
         retryable: false,
         suggestion:
           obj.suggestion ||
-          'WebDAV 权限不足（403），当前账户无权写入或读取该目录，请检查目录权限。',
+          '远端存储权限不足（403），当前凭据无权写入或读取该目标，请检查权限设置。',
         timestamp: now,
       };
     }
@@ -175,7 +182,7 @@ export function toStructuredError(
         status,
         retryable: false,
         suggestion:
-          obj.suggestion || '远端路径不存在（404），请确认 WebDAV 根目录配置是否正确。',
+          obj.suggestion || '远端路径不存在（404），请确认存储根目录/前缀配置是否正确。',
         timestamp: now,
       };
     }

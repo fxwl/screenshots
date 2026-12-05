@@ -4,7 +4,16 @@ const packageJson = JSON.parse(fs.readFileSync(new URL('../package.json', import
 
 const isFirefox = process.env.__FIREFOX__ === 'true';
 
-const basePermissions = ['cookies', 'tabs', 'webNavigation', 'storage', 'unlimitedStorage', 'alarms', 'contextMenus'];
+const basePermissions = [
+  'cookies',
+  'tabs',
+  'webNavigation',
+  'storage',
+  'unlimitedStorage',
+  'alarms',
+  'contextMenus',
+  'clipboardWrite',
+];
 
 const permissions = isFirefox ? basePermissions : [...basePermissions, 'sidePanel'];
 

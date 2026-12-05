@@ -34,7 +34,7 @@ To perform its single user-requested purpose (multi-device login state synchroni
 
 ### 3. End-to-End Encryption & Security Architecture
 
-- **Client-Side Encryption (SMES v2):** Before any cookie, `localStorage`, or sync metadata leaves your browser, it is encrypted locally using the standard Web Crypto API (**AES-256-GCM** authenticated encryption with header/path AAD binding, **PBKDF2-SHA256** with 200,000 iterations for master password derivation, and **HKDF-SHA256** per-file key derivation).
+- **Client-Side Encryption (SMES v2):** Before any cookie, `localStorage`, `sessionStorage`, `IndexedDB`, or sync metadata leaves your browser, it is encrypted locally using the standard Web Crypto API (**AES-256-GCM** authenticated encryption with header/path AAD binding, **PBKDF2-SHA256** with 200,000 iterations for master password derivation, and **HKDF-SHA256** per-file key derivation). Only a lightweight discovery hint file (`space-info.txt`) stores the space ID and display name in plaintext so new devices can discover spaces before entering the master password — do not put sensitive information in space display names.
 - **Local Key Protection:** Your master encryption password is never written to disk in plaintext. Space data encryption keys (DEKs) are wrapped locally with a non-extractable `AES-256-GCM` CryptoKey (`extractable: false`) in IndexedDB. When **Session Lock** mode is enabled, wrapped keys are kept strictly in `chrome.storage.session` and cleared automatically when the browser closes.
 - **Direct User-Controlled Transfer:** Encrypted payloads are sent **exclusively** between your browser and the WebDAV server URL that **you** configure (such as a self-hosted WebDAV server, Nextcloud, or personal cloud drive supporting WebDAV). SessionMesh makes no network requests to any other external hosts.
 
@@ -54,6 +54,7 @@ To perform its single user-requested purpose (multi-device login state synchroni
 | `storage` & `unlimitedStorage` | Store local sync settings, rules, cache, and encrypted metadata in browser storage without hitting small default quotas. |
 | `alarms` | Run periodic background sync polling and deferred write flushes reliably under Manifest V3. |
 | `contextMenus` | Provide right-click menu shortcuts to manage/sync the current website or open the side panel. |
+| `clipboardWrite` | Copy user-requested debugging exports (such as cURL commands via keyboard shortcut `Alt+Shift+C`) directly to the clipboard without triggering per-site permission popups. |
 | `sidePanel` | Display the SessionMesh management panel alongside web pages. |
 | `<all_urls>` (Host Permissions) | Allow synchronizing cookies/`localStorage` for any website domain chosen by the user and communicating with the user's custom WebDAV server URL. |
 
@@ -98,7 +99,7 @@ If this Privacy Policy is updated in future versions of SessionMesh, the updated
 
 ### 3. 端到端加密与本地安全机制
 
-- **客户端端到端加密（SMES v2）**：所有 Cookie、`localStorage` 及同步数据在离开浏览器前，均通过浏览器标准 Web Crypto API 完成本地加密（采用 **AES-256-GCM** 认证加密并绑定文件头/路径 AAD，主密码派生采用 **PBKDF2-SHA256 200,000 次迭代**，单文件密钥通过 **HKDF-SHA256** 派生）。
+- **客户端端到端加密（SMES v2）**：所有 Cookie、`localStorage`、`sessionStorage`、`IndexedDB` 及同步数据在离开浏览器前，均通过浏览器标准 Web Crypto API 完成本地加密（采用 **AES-256-GCM** 认证加密并绑定文件头/路径 AAD，主密码派生采用 **PBKDF2-SHA256 200,000 次迭代**，单文件密钥通过 **HKDF-SHA256** 派生）。为支持新设备在输入主密码前自动发现远端空间，远端仅会以明文存储轻量发现提示文件 `space-info.txt`（仅含空间 ID、显示名称与更新时间），请勿在空间显示名称中填写敏感信息。
 - **本地密钥保护**：你的主加密密码不会以明文形式写入磁盘。空间数据加密密钥（DEK）在本地通过不可导出（`extractable: false`）的 `AES-256-GCM` 密钥封装后存储于 IndexedDB；开启**会话锁定（Session Lock）**模式后，封装密钥仅驻留于 `chrome.storage.session`，关闭浏览器后自动清除。
 - **仅直连用户自选 WebDAV**：加密后的密文仅在你的浏览器与**你主动配置的 WebDAV 服务器**（如自建 WebDAV、Nextcloud、坚果云等）之间传输，扩展不会向任何其他外部主机发起网络请求。
 
@@ -118,6 +119,7 @@ If this Privacy Policy is updated in future versions of SessionMesh, the updated
 | `storage` 与 `unlimitedStorage` | 在本地保存同步设置、规则、加密缓存与元数据，避免超出默认容量上限。 |
 | `alarms` | 在 Manifest V3 生命周期下可靠调度后台定时轮询与防抖写入任务。 |
 | `contextMenus` | 提供右键快捷菜单，用于快速打开侧边栏、纳入或同步当前站点。 |
+| `clipboardWrite` | 在你主动触发快捷导出（如 `Alt+Shift+C` 一键复制当前站点 cURL）时直接写入剪贴板，避免每个网站重复弹出剪贴板权限弹窗。 |
 | `sidePanel` | 在浏览器侧边栏展示 SessionMesh 站点与登录态管理面板。 |
 | `<all_urls>`（主机权限） | 支持用户自由选择任意网站进行登录态同步，并连接用户自定义的 WebDAV 服务器地址。 |
 

@@ -209,22 +209,18 @@ export function showAccountToast(payload: AccountSwitchToastPayload): void {
 }
 
 /**
- * Copies `text` to the system clipboard (with hidden textarea execCommand fallback)
- * and renders a Closed Shadow DOM toast confirmation on the page.
+ * Copies `text` to the system clipboard and renders a Closed Shadow DOM toast confirmation.
+ *
+ * Uses a hidden textarea + `document.execCommand('copy')` first because, with the
+ * extension's `clipboardWrite` permission, it succeeds immediately in the isolated
+ * content-script world across both HTTP and HTTPS origins without popping a blocking
+ * per-site clipboard permission prompt (e.g. Edge's `edge://permission-request-dialog/`).
+ * Falls back to a time-bounded `navigator.clipboard.writeText()` if needed.
  */
 export async function copyTextAndToast(text: string, toastMessage?: string): Promise<boolean> {
   let copied = false;
 
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      copied = true;
-    } catch {
-      copied = false;
-    }
-  }
-
-  if (!copied && typeof document !== 'undefined') {
+  if (typeof document !== 'undefined') {
     const container = document.body ?? document.documentElement;
     if (container) {
       const previousActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -252,6 +248,18 @@ export async function copyTextAndToast(text: string, toastMessage?: string): Pro
           // ignore
         }
       }
+    }
+  }
+
+  if (!copied && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await Promise.race([
+        navigator.clipboard.writeText(text),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('CLIPBOARD_TIMEOUT')), 1500)),
+      ]);
+      copied = true;
+    } catch {
+      copied = false;
     }
   }
 

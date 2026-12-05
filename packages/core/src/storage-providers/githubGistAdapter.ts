@@ -13,6 +13,7 @@ import {
   createCapabilityChecksTemplate,
   describeAdapterError,
   performTimedFetch,
+  resolveRootAndSubSegments,
   splitCleanStorageSegments,
   validateHttpsEndpoint,
   type StorageAdapterOptions,
@@ -172,12 +173,13 @@ export class GitHubGistStorageAdapter implements RemoteStorageAdapter {
   }
 
   private toFullSegments(subPath: string): { rootSegments: string[]; subSegments: string[]; fullSegments: string[] } {
-    const rootSegments = this.getRootSegments();
+    const rawRoot = this.getRootSegments();
     const subSegments = splitCleanStorageSegments(subPath, 'GitHub Gist');
+    const { effectiveRootSegments, joinedSegments } = resolveRootAndSubSegments(rawRoot, subSegments);
     return {
-      rootSegments,
+      rootSegments: effectiveRootSegments,
       subSegments,
-      fullSegments: [...rootSegments, ...subSegments],
+      fullSegments: joinedSegments,
     };
   }
 
@@ -248,7 +250,7 @@ export class GitHubGistStorageAdapter implements RemoteStorageAdapter {
     });
 
     if (res.status < 200 || res.status >= 300) {
-      throw createHttpStatusError(res.status, 'create_gist', '/gists', res.headers.get('retry-after'));
+      throw createHttpStatusError(res.status, 'create_gist', '/gists', res.headers.get('retry-after'), 'GitHub Gist');
     }
 
     const created = (await res.json()) as GistApiResponse;
@@ -282,7 +284,7 @@ export class GitHubGistStorageAdapter implements RemoteStorageAdapter {
     this.validateConfig();
     const gistId = this.config.gistId;
     if (!gistId) {
-      throw createHttpStatusError(404, 'get_gist', '/gists');
+      throw createHttpStatusError(404, 'get_gist', '/gists', undefined, 'GitHub Gist');
     }
 
     const headers: Record<string, string> = {};
@@ -303,7 +305,7 @@ export class GitHubGistStorageAdapter implements RemoteStorageAdapter {
     }
 
     if (res.status < 200 || res.status >= 300) {
-      throw createHttpStatusError(res.status, 'get_gist', `/gists/${gistId}`, res.headers.get('retry-after'));
+      throw createHttpStatusError(res.status, 'get_gist', `/gists/${gistId}`, res.headers.get('retry-after'), 'GitHub Gist');
     }
 
     const data = (await res.json()) as GistApiResponse;
@@ -337,7 +339,7 @@ export class GitHubGistStorageAdapter implements RemoteStorageAdapter {
         errorCodePrefix: 'GIST',
       });
       if (rawRes.status < 200 || rawRes.status >= 300) {
-        throw createHttpStatusError(rawRes.status, 'getBytes_raw', displayPath, rawRes.headers.get('retry-after'));
+        throw createHttpStatusError(rawRes.status, 'getBytes_raw', displayPath, rawRes.headers.get('retry-after'), 'GitHub Gist');
       }
       return rawRes.text();
     }
@@ -520,14 +522,14 @@ export class GitHubGistStorageAdapter implements RemoteStorageAdapter {
     const { subSegments, fullSegments } = this.toFullSegments(subPath);
     const displayPath = `/${subSegments.join('/')}`;
     if (!this.config.gistId) {
-      throw createHttpStatusError(404, 'getBytes', displayPath);
+      throw createHttpStatusError(404, 'getBytes', displayPath, undefined, 'GitHub Gist');
     }
 
     const flatName = encodeGistFilename(fullSegments.join('/'));
     const gist = await this.fetchGist();
     const entry = gist.files?.[flatName];
     if (!entry) {
-      throw createHttpStatusError(404, 'getBytes', displayPath);
+      throw createHttpStatusError(404, 'getBytes', displayPath, undefined, 'GitHub Gist');
     }
 
     const contentText = await this.resolveFileContent(entry, displayPath);
@@ -577,7 +579,7 @@ export class GitHubGistStorageAdapter implements RemoteStorageAdapter {
     });
 
     if (res.status < 200 || res.status >= 300) {
-      throw createHttpStatusError(res.status, 'putBytes', displayPath, res.headers.get('retry-after'));
+      throw createHttpStatusError(res.status, 'putBytes', displayPath, res.headers.get('retry-after'), 'GitHub Gist');
     }
 
     const updated = (await res.json()) as GistApiResponse;
@@ -630,7 +632,7 @@ export class GitHubGistStorageAdapter implements RemoteStorageAdapter {
       });
 
       if (res.status < 200 || res.status >= 300) {
-        throw createHttpStatusError(res.status, 'delete', displayPath, res.headers.get('retry-after'));
+        throw createHttpStatusError(res.status, 'delete', displayPath, res.headers.get('retry-after'), 'GitHub Gist');
       }
 
       const updated = (await res.json()) as GistApiResponse;
@@ -657,7 +659,7 @@ export class GitHubGistStorageAdapter implements RemoteStorageAdapter {
       return;
     }
     if (res.status < 200 || res.status >= 300) {
-      throw createHttpStatusError(res.status, 'delete', displayPath, res.headers.get('retry-after'));
+      throw createHttpStatusError(res.status, 'delete', displayPath, res.headers.get('retry-after'), 'GitHub Gist');
     }
 
     const updated = (await res.json()) as GistApiResponse;

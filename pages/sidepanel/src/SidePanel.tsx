@@ -111,7 +111,15 @@ const SidePanel: React.FC = () => {
     try {
       const res = await sidePanelApi.syncNow();
       if (res.errorMessage) {
-        toast.warning(`WebDAV 云端暂时繁忙，系统将继续后台自动退避重试：${res.errorMessage}`);
+        if (
+          res.errorCode === 'SESSION_LOCKED' ||
+          res.errorCode === 'ERR_DECRYPT_FAILED' ||
+          res.errorCode === 'DEVICE_REVOKED'
+        ) {
+          toast.warning(res.errorMessage);
+        } else {
+          toast.warning(`远端存储暂时繁忙，系统将继续后台自动退避重试：${res.errorMessage}`);
+        }
       } else {
         const refreshHint = res.appliedCookies > 0 && !settings?.autoRefresh ? '，刷新对应网页即可生效' : '';
         toast.success(

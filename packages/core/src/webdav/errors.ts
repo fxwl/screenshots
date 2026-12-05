@@ -53,8 +53,11 @@ export function createHttpStatusError(
   phase: string,
   targetPath: string,
   retryAfterHeader?: string | null,
+  providerLabel = 'WebDAV',
 ): WebDAVHttpError {
   const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+  const label = providerLabel || 'WebDAV';
+  const isWebDav = label.toLowerCase() === 'webdav';
 
   switch (status) {
     case 400:
@@ -62,61 +65,71 @@ export function createHttpStatusError(
         status,
         code: 'WEBDAV_BAD_REQUEST',
         phase,
-        message: `WebDAV ${phase} failed with 400 Bad Request (${targetPath})`,
+        message: `${label} ${phase} failed with 400 Bad Request (${targetPath})`,
         retryable: false,
-        suggestion: 'Check WebDAV URL format, root path, and request headers.',
+        suggestion: isWebDav
+          ? 'Check WebDAV URL format, root path, and request headers.'
+          : `Check ${label} endpoint format, prefix/bucket settings, and request parameters.`,
       });
     case 401:
       return new WebDAVHttpError({
         status,
         code: 'WEBDAV_AUTH_FAILED',
         phase,
-        message: `WebDAV authentication failed (401 Unauthorized) during ${phase}`,
+        message: `${label} authentication failed (401 Unauthorized) during ${phase}`,
         retryable: false,
-        suggestion: 'Verify your WebDAV username, password / app password, or Bearer token.',
+        suggestion: isWebDav
+          ? 'Verify your WebDAV username, password / app password, or Bearer token.'
+          : `Verify your ${label} credentials / access token and confirm they have not expired.`,
       });
     case 403:
       return new WebDAVHttpError({
         status,
         code: 'WEBDAV_FORBIDDEN',
         phase,
-        message: `WebDAV permission denied (403 Forbidden) during ${phase} (${targetPath})`,
+        message: `${label} permission denied (403 Forbidden) during ${phase} (${targetPath})`,
         retryable: false,
-        suggestion: 'Confirm this account has read/write permissions for the configured WebDAV root path.',
+        suggestion: isWebDav
+          ? 'Confirm this account has read/write permissions for the configured WebDAV root path.'
+          : `Confirm these ${label} credentials have read/write permissions for the configured target.`,
       });
     case 404:
       return new WebDAVHttpError({
         status,
         code: 'WEBDAV_NOT_FOUND',
         phase,
-        message: `WebDAV resource not found (404) during ${phase} (${targetPath})`,
+        message: `${label} resource not found (404) during ${phase} (${targetPath})`,
         retryable: false,
-        suggestion: 'Ensure the target directory or file exists on the WebDAV server.',
+        suggestion: isWebDav
+          ? 'Ensure the target directory or file exists on the WebDAV server.'
+          : `Ensure the target resource exists on ${label}.`,
       });
     case 405:
       return new WebDAVHttpError({
         status,
         code: 'WEBDAV_METHOD_NOT_ALLOWED',
         phase,
-        message: `WebDAV method not allowed (405) during ${phase} (${targetPath})`,
+        message: `${label} method not allowed (405) during ${phase} (${targetPath})`,
         retryable: false,
-        suggestion: 'Verify the server supports WebDAV RFC 4918 methods or whether the resource already exists.',
+        suggestion: isWebDav
+          ? 'Verify the server supports WebDAV RFC 4918 methods or whether the resource already exists.'
+          : `Verify the ${label} endpoint allows this HTTP method.`,
       });
     case 409:
       return new WebDAVHttpError({
         status,
         code: 'WEBDAV_CONFLICT',
         phase,
-        message: `WebDAV conflict (409) during ${phase} (${targetPath})`,
+        message: `${label} conflict (409) during ${phase} (${targetPath})`,
         retryable: false,
-        suggestion: 'Parent directory may be missing; create parent directories before writing.',
+        suggestion: 'Parent directory or resource state conflict; verify the target container exists.',
       });
     case 412:
       return new WebDAVHttpError({
         status,
         code: 'WEBDAV_PRECONDITION_FAILED',
         phase,
-        message: `WebDAV precondition failed (412) during ${phase} (${targetPath})`,
+        message: `${label} precondition failed (412) during ${phase} (${targetPath})`,
         retryable: true,
         suggestion: 'Remote resource changed concurrently or already exists; re-read remote state and merge.',
       });
@@ -125,7 +138,7 @@ export function createHttpStatusError(
         status,
         code: 'WEBDAV_LOCKED',
         phase,
-        message: `WebDAV resource locked (423) during ${phase} (${targetPath})`,
+        message: `${label} resource locked (423) during ${phase} (${targetPath})`,
         retryable: true,
         retryAfterMs: retryAfterMs ?? 2000,
         suggestion: 'Resource is temporarily locked on the server; sync will retry automatically.',
@@ -135,7 +148,7 @@ export function createHttpStatusError(
         status,
         code: 'WEBDAV_RATE_LIMITED',
         phase,
-        message: `WebDAV rate limit exceeded (429 Too Many Requests) during ${phase}`,
+        message: `${label} rate limit exceeded (429 Too Many Requests) during ${phase}`,
         retryable: true,
         retryAfterMs: retryAfterMs ?? 5000,
         suggestion: 'Server rate limit reached; enable Low-Frequency Mode or wait before retrying.',
@@ -145,9 +158,9 @@ export function createHttpStatusError(
         status,
         code: 'WEBDAV_INSUFFICIENT_STORAGE',
         phase,
-        message: `WebDAV storage quota exceeded (507 Insufficient Storage) during ${phase}`,
+        message: `${label} storage quota exceeded (507 Insufficient Storage) during ${phase}`,
         retryable: false,
-        suggestion: 'Free up WebDAV storage space or clean up old backups/history before resuming uploads.',
+        suggestion: `Free up ${label} storage space or clean up old backups/history before resuming uploads.`,
       });
     default: {
       const is5xx = status >= 500 && status <= 599;
@@ -155,12 +168,12 @@ export function createHttpStatusError(
         status,
         code: is5xx ? 'WEBDAV_SERVER_ERROR' : 'WEBDAV_HTTP_ERROR',
         phase,
-        message: `WebDAV ${phase} failed with HTTP ${status} (${targetPath})`,
+        message: `${label} ${phase} failed with HTTP ${status} (${targetPath})`,
         retryable: is5xx,
         retryAfterMs,
         suggestion: is5xx
-          ? 'WebDAV server encountered a temporary error; sync will retry automatically.'
-          : 'Check WebDAV server configuration and compatibility.',
+          ? `${label} encountered a temporary error; sync will retry automatically.`
+          : `Check ${label} configuration and compatibility.`,
       });
     }
   }

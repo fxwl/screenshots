@@ -271,7 +271,7 @@ function matchesSessionStorageAllowlist(key: string, allowlist?: string[]): bool
     if (rule.endsWith('*')) {
       const prefix = rule.slice(0, -1);
       if (key.startsWith(prefix)) return true;
-    } else if (key === rule || key.startsWith(rule)) {
+    } else if (key === rule) {
       return true;
     }
   }
@@ -562,6 +562,7 @@ export class SyncEngine {
   private readonly postTrackSwitchLeaveMuteUntil = new Map<string, number>();
   private readonly localDirPermissionNeededBySpace = new Map<string, boolean>();
   private readonly lastTestedConsistencyByEndpoint = new Map<string, ConsistencyLevel>();
+  private readonly pausedOverrideProbeEtags = new Map<string, Map<string, string>>();
   private inAutoEnvSync = false;
 
   constructor(options: SyncEngineOptions) {
@@ -915,7 +916,9 @@ export class SyncEngine {
     const storedHlc = await this.storage.get<HybridLogicalClock>(ns, 'hlc');
 
     const dekKeyring: Record<number, string> = {};
-    if (!meta.space.settings.sessionLockEnabled) {
+    const isLocallyRevokedOrRemoved =
+      meta.localDevice.state === 'removed' || meta.localDevice.state === 'revoked';
+    if (!meta.space.settings.sessionLockEnabled && !isLocallyRevokedOrRemoved) {
       if (entry.dekKeyring) {
         Object.assign(dekKeyring, entry.dekKeyring);
       }
@@ -1081,8 +1084,33 @@ export class SyncEngine {
     return this.runtime;
   }
 
+  private isLocalDeviceRevokedOrRemoved(rt: LoadedSpaceRuntime): boolean {
+    return rt.meta.localDevice.state === 'removed' || rt.meta.localDevice.state === 'revoked';
+  }
+
+  private async purgeLocalKeysOnRevocation(rt: LoadedSpaceRuntime): Promise<void> {
+    rt.encryptionPassword = undefined;
+    rt.dekKeyring = {};
+    rt.pendingOutboundEvents = [];
+    rt.meta.manifestDirty = false;
+    rt.meta.space.status = 'LOCKED';
+    if (this.keyVault) {
+      await this.keyVault.clearDek(rt.spaceId);
+    }
+    const entry = this.spaceIndex[rt.spaceId];
+    if (entry) {
+      delete entry.dekKeyring;
+    }
+  }
+
   private requireUnlockedRuntime(): LoadedSpaceRuntime {
     const rt = this.requireRuntime();
+    if (this.isLocalDeviceRevokedOrRemoved(rt)) {
+      throw Object.assign(
+        new Error('This device has been removed or revoked from the sync space'),
+        { code: 'DEVICE_REVOKED', phase: 'auth' },
+      );
+    }
     this.getCurrentDek(rt);
     return rt;
   }
@@ -1090,10 +1118,15 @@ export class SyncEngine {
   private async tryPushOutboundBestEffort(rt: LoadedSpaceRuntime, phase: string): Promise<void> {
     if (
       rt.meta.globalPaused ||
+      rt.meta.localDevice.state !== 'active' ||
       !this.isOnline() ||
       rt.meta.storageFullHalted ||
       !rt.dekKeyring[rt.meta.space.keyEpoch]
     ) {
+      return;
+    }
+    const localDevPolicy = this.getLocalDevicePolicy(rt);
+    if (localDevPolicy?.direction === 'disabled' || localDevPolicy?.direction === 'pull_only') {
       return;
     }
     try {
@@ -1472,9 +1505,9 @@ export class SyncEngine {
         id: 'storage_full',
         kind: 'storage_full',
         severity: 'error',
-        title: 'WebDAV 云端存储空间不足（507）',
+        title: '云端存储空间不足（507）',
         detail: '为防止远端加密文件写入截断，已自动暂停自动上传。',
-        suggestion: '可点击清理历史事件与墓碑（GC），或释放网盘配额后重新同步。',
+        suggestion: '可点击清理历史事件与墓碑（GC），或释放存储空间配额后重新同步。',
         dismissible: true,
       });
     }
@@ -1657,15 +1690,21 @@ export class SyncEngine {
       if ((rt.meta.dismissedQuotaOrigins?.[origin] ?? 0) >= qInfo.detectedAt) {
         continue;
       }
-      const totalKb = Math.round(qInfo.totalBytes / 1024);
-      const maxKb = Math.round(qInfo.maxBytes / 1024);
+      const maxKb = Math.max(1, Math.round(qInfo.maxBytes / 1024));
+      const totalKb = qInfo.totalBytes > qInfo.maxBytes
+        ? Math.ceil(qInfo.totalBytes / 1024)
+        : Math.round(qInfo.totalBytes / 1024);
+      const quotaTitle =
+        totalKb > maxKb
+          ? `${qInfo.siteKey} IndexedDB 体积超限（${totalKb} KB > ${maxKb} KB），已自动熔断跳过`
+          : `${qInfo.siteKey} IndexedDB 体积超出 ${maxKb} KB 上限，已自动熔断跳过`;
       items.push({
         id: `quota:${origin}`,
         kind: 'indexeddb_quota_exceeded',
         severity: 'warning',
         siteKey: qInfo.siteKey,
         count: totalKb,
-        title: `${qInfo.siteKey} IndexedDB 体积超限（${totalKb} KB > ${maxKb} KB），已自动熔断跳过`,
+        title: quotaTitle,
         detail: `来源 ${origin} 的 IndexedDB 选定表体积超出同步配额上限，已跳过同步以保护性能与云端容量。`,
         suggestion: '请在站点规则中缩小同步的 ObjectStore 或 Key 前缀范围，或调高体积上限后重试。',
         dismissible: true,
@@ -2399,12 +2438,21 @@ export class SyncEngine {
           ...(cleanSettingsPatch.expiryWarning ?? {}),
         },
       };
-      if (params.presetCategories && params.presetCategories.length > 0) {
-        deviceBlacklist = buildPresetBlacklistEntries(
-          params.presetCategories,
-          selfBlacklistUrl || undefined,
-          'device',
+      // Joining an existing space inherits the space's shared `spaceBlacklist`.
+      // Never duplicate general preset categories into higher-priority `deviceBlacklist`
+      // (which would shadow future space-level unblocking). Only protect this device's own
+      // storage endpoint (`webdav_self`) if it is not already covered by `spaceBlacklist`.
+      if (params.presetCategories?.includes('webdav_self') && selfBlacklistUrl) {
+        const existingSpaceKeys = new Set(
+          (descriptor.rules?.spaceBlacklist ?? []).map(
+            (e) => `${e.matchType}:${e.pattern.toLowerCase()}`,
+          ),
         );
+        deviceBlacklist = buildPresetBlacklistEntries(
+          ['webdav_self'],
+          selfBlacklistUrl,
+          'device',
+        ).filter((e) => !existingSpaceKeys.has(`${e.matchType}:${e.pattern.toLowerCase()}`));
       }
     } else {
       // New space initialization
@@ -3144,7 +3192,13 @@ export class SyncEngine {
             });
             rt.meta.manifestDirty = true;
             await this.uploadDeviceManifestIfOnline(rt);
-            await this.uploadCheckpoint(rt);
+            if (backendChanged) {
+              // Materialize a baseline encrypted snapshot on the target backend so
+              // pre-switch state and coveredVectorClock remain intact with zero seq gaps.
+              await this.writeSnapshotToCurrentClientInternal(rt);
+            } else {
+              await this.uploadCheckpoint(rt);
+            }
           } catch (bootErr) {
             const se = toStructuredError(bootErr, 'update_storage');
             if (se.code === 'GIST_PUBLIC_FORBIDDEN' || se.status === 401 || se.status === 403) {
@@ -3215,6 +3269,13 @@ export class SyncEngine {
       this.runtime && this.runtime.spaceId === targetSpaceId
         ? this.runtime
         : await this.loadSpaceRuntime(targetSpaceId);
+
+    if (this.isLocalDeviceRevokedOrRemoved(rt)) {
+      throw Object.assign(
+        new Error('当前设备已被空间移除或吊销，无法重新解锁此空间。'),
+        { code: 'DEVICE_REVOKED', phase: 'unlock' },
+      );
+    }
 
     this.logger.registerSecret(encryptionPassword);
     const metaPath = spaceMetaPath(rt.meta.space.opaqueId);
@@ -3357,16 +3418,18 @@ export class SyncEngine {
         const nextUpdatedAt = Math.max(nowMs, this.runtime.meta.space.updatedAt + 1);
         this.runtime.meta.space.name = trimmed;
         this.runtime.meta.space.updatedAt = nextUpdatedAt;
-        await this.updateRemoteSpaceMetaIfPossible(this.runtime, (desc) => ({
-          ...desc,
-          name: trimmed,
-          updatedAt: nextUpdatedAt,
-        }));
-        await this.writeRemoteSpaceInfo(this.runtime.storage, this.runtime.meta.space.opaqueId, {
-          spaceId,
-          spaceName: trimmed,
-          updatedAt: nextUpdatedAt,
-        });
+        if (!this.isLocalDeviceRevokedOrRemoved(this.runtime)) {
+          await this.updateRemoteSpaceMetaIfPossible(this.runtime, (desc) => ({
+            ...desc,
+            name: trimmed,
+            updatedAt: nextUpdatedAt,
+          }));
+          await this.writeRemoteSpaceInfo(this.runtime.storage, this.runtime.meta.space.opaqueId, {
+            spaceId,
+            spaceName: trimmed,
+            updatedAt: nextUpdatedAt,
+          });
+        }
         await this.persistRuntime(this.runtime);
       } else {
         const ns = spaceNs(spaceId);
@@ -3390,6 +3453,12 @@ export class SyncEngine {
     await this.ensureInitialized();
     return this.enqueueOp(async () => {
       const rt = this.requireRuntime();
+      if (this.isLocalDeviceRevokedOrRemoved(rt)) {
+        throw Object.assign(
+          new Error('当前设备已被空间移除或吊销，无法修改主密码。'),
+          { code: 'DEVICE_REVOKED', phase: 'rotate_password' },
+        );
+      }
       this.logger.registerSecret(oldPassword);
       this.logger.registerSecret(newPassword);
 
@@ -3620,17 +3689,56 @@ export class SyncEngine {
     const siteKeyFilter = options?.siteKey;
     const triggerRefresh = options?.triggerRefresh ?? true;
 
-    // Guard against locked / decrypt_error / paused / removed / revoked states
+    // Guard against removed / revoked / locked / decrypt_error / paused states
+    if (this.isLocalDeviceRevokedOrRemoved(rt)) {
+      if (options?.userInitiated) {
+        return {
+          pushedEvents: 0,
+          pulledEvents: 0,
+          appliedCookies: 0,
+          failedCookies: 0,
+          errorCode: 'DEVICE_REVOKED',
+          errorMessage: '当前设备已被空间移除或吊销，已停止云端同步。',
+        };
+      }
+      return { pushedEvents: 0, pulledEvents: 0, appliedCookies: 0, failedCookies: 0 };
+    }
+
     if (
       !rt.dekKeyring[rt.meta.space.keyEpoch] ||
       rt.meta.space.status === 'DECRYPT_ERROR' ||
       rt.meta.space.status === 'LOCKED'
     ) {
+      if (options?.userInitiated) {
+        const isDecryptError = rt.meta.space.status === 'DECRYPT_ERROR';
+        return {
+          pushedEvents: 0,
+          pulledEvents: 0,
+          appliedCookies: 0,
+          failedCookies: 0,
+          errorCode: isDecryptError ? 'ERR_DECRYPT_FAILED' : 'SESSION_LOCKED',
+          errorMessage: isDecryptError
+            ? '端到端加密主密码校验失败，请重新输入主密码解锁后再同步。'
+            : '当前同步空间已锁定，请先输入端到端主密码解锁后再同步。',
+        };
+      }
       return { pushedEvents: 0, pulledEvents: 0, appliedCookies: 0, failedCookies: 0 };
     }
 
-    if (rt.meta.globalPaused || rt.meta.localDevice.state !== 'active') {
+    if (rt.meta.globalPaused) {
       return { pushedEvents: 0, pulledEvents: 0, appliedCookies: 0, failedCookies: 0 };
+    }
+
+    // If this device was remotely paused by another device, perform a lightweight read-only
+    // check of peer device manifests so a remote resume (`state: 'active'`) can take effect.
+    if (rt.meta.localDevice.state === 'paused') {
+      if (!this.isOnline()) {
+        return { pushedEvents: 0, pulledEvents: 0, appliedCookies: 0, failedCookies: 0 };
+      }
+      const nextState = await this.probeRemoteDeviceOverridesWhilePaused(rt);
+      if (nextState !== 'active') {
+        return { pushedEvents: 0, pulledEvents: 0, appliedCookies: 0, failedCookies: 0 };
+      }
     }
 
     const localDevPolicy = this.getLocalDevicePolicy(rt);
@@ -3754,9 +3862,13 @@ export class SyncEngine {
         appliedCookies = pullRes.appliedCookies;
         failedCookies = pullRes.failedCookies;
 
-        // If device was just marked removed/revoked by a peer override, halt immediately (D-013)
+        // If device was just marked removed/revoked by a peer override, scrub keys & halt immediately (D-013)
         if (rt.meta.localDevice.state !== 'active') {
-          rt.meta.space.status = rt.meta.localDevice.state === 'paused' ? 'PAUSED' : 'LOCKED';
+          if (this.isLocalDeviceRevokedOrRemoved(rt)) {
+            await this.purgeLocalKeysOnRevocation(rt);
+          } else {
+            rt.meta.space.status = 'PAUSED';
+          }
           await this.persistRuntime(rt);
           return { pushedEvents, pulledEvents, appliedCookies, failedCookies };
         }
@@ -5381,7 +5493,7 @@ export class SyncEngine {
     siteKeyFilter?: string,
     excludeSiteKeys?: Set<string>,
   ): Promise<number> {
-    if (rt.meta.storageFullHalted) {
+    if (rt.meta.storageFullHalted || rt.meta.localDevice.state !== 'active') {
       return 0;
     }
 
@@ -5622,7 +5734,7 @@ export class SyncEngine {
   }
 
   private async uploadDeviceManifest(rt: LoadedSpaceRuntime): Promise<void> {
-    if (rt.meta.storageFullHalted) return;
+    if (rt.meta.storageFullHalted || this.isLocalDeviceRevokedOrRemoved(rt)) return;
     const dek = this.getCurrentDek(rt);
     const nowMs = this.now();
     rt.meta.localDevice.lastSeenAt = nowMs;
@@ -5708,10 +5820,17 @@ export class SyncEngine {
     rt.meta.manifestDirty = false;
   }
 
-  private async uploadDeviceManifestIfOnline(rt: LoadedSpaceRuntime): Promise<void> {
+  private async uploadDeviceManifestIfOnline(
+    rt: LoadedSpaceRuntime,
+    options?: { allowPausedBroadcast?: boolean },
+  ): Promise<void> {
+    if (this.isLocalDeviceRevokedOrRemoved(rt)) {
+      return;
+    }
     rt.meta.manifestDirty = true;
     if (
       rt.meta.globalPaused ||
+      (rt.meta.localDevice.state !== 'active' && !options?.allowPausedBroadcast) ||
       !this.isOnline() ||
       rt.meta.storageFullHalted ||
       !rt.dekKeyring[rt.meta.space.keyEpoch]
@@ -5726,7 +5845,7 @@ export class SyncEngine {
   }
 
   private async uploadCheckpoint(rt: LoadedSpaceRuntime): Promise<void> {
-    if (rt.meta.storageFullHalted) return;
+    if (rt.meta.storageFullHalted || this.isLocalDeviceRevokedOrRemoved(rt)) return;
     const dek = this.getCurrentDek(rt);
     const remotePath = checkpointFilePath(rt.meta.space.opaqueId, rt.meta.localDevice.deviceId);
     const aad = buildFileAad(rt.spaceId, rt.meta.space.keyEpoch, 'checkpoint', remotePath);
@@ -5752,7 +5871,13 @@ export class SyncEngine {
     rt: LoadedSpaceRuntime,
     updater: (desc: SpaceDescriptorPayload) => SpaceDescriptorPayload,
   ): Promise<void> {
-    if (!rt.encryptionPassword || !this.isOnline() || rt.meta.storageFullHalted) {
+    if (
+      !rt.encryptionPassword ||
+      !this.isOnline() ||
+      rt.meta.storageFullHalted ||
+      rt.meta.globalPaused ||
+      rt.meta.localDevice.state !== 'active'
+    ) {
       return;
     }
 
@@ -5884,6 +6009,12 @@ export class SyncEngine {
       const peerId = filename.slice(0, -4);
       if (!peerId || peerId === rt.meta.localDevice.deviceId) continue;
 
+      // Receiver-side Zero-Trust: ignore revoked or removed peers completely (0 fetches, 0 merges, 0 events)
+      const knownPeerOverrideState = rt.meta.deviceOverrides[peerId]?.state;
+      if (knownPeerOverrideState === 'revoked' || knownPeerOverrideState === 'removed') {
+        continue;
+      }
+
       const remoteEtag = normalizeEtag(stat.etag);
       const isReliableEtag =
         Boolean(remoteEtag) &&
@@ -5915,6 +6046,14 @@ export class SyncEngine {
 
         // Merge peer device info
         rt.meta.remoteDevices[peerId] = manifest.device;
+
+        // Never trust tracks, rules, settings, overrides, or events from a revoked/removed peer
+        if (manifest.device.state === 'revoked' || manifest.device.state === 'removed') {
+          if (remoteMarker) {
+            rt.meta.peerDeviceEtags[peerId] = remoteMarker;
+          }
+          continue;
+        }
 
         // Propagate space-level removedTracks before merging tracks
         if (manifest.removedTracks) {
@@ -6019,8 +6158,9 @@ export class SyncEngine {
           }
         }
 
-        // If our own device was removed/revoked by peer, abort applying further changes (D-013)
-        if (rt.meta.localDevice.state === 'removed' || rt.meta.localDevice.state === 'revoked') {
+        // If our own device was removed/revoked by peer, scrub keys & abort applying further changes (D-013)
+        if (this.isLocalDeviceRevokedOrRemoved(rt)) {
+          await this.purgeLocalKeysOnRevocation(rt);
           return {
             pulledEvents,
             appliedCookies,
@@ -11617,7 +11757,24 @@ export class SyncEngine {
     explicitTrackId?: string,
   ): Promise<CookieRecord> {
     const nowMs = this.now();
-    const effectiveSiteKey = siteKey || resolveSiteKey(cookie.domain, rt.meta.rules.ssoGroups);
+    const trimmedName = typeof cookie.name === 'string' ? cookie.name.trim() : '';
+    const trimmedDomain = typeof cookie.domain === 'string' ? cookie.domain.trim() : '';
+    if (!trimmedName || /[\r\n\0]/.test(trimmedName)) {
+      throw new Error('Cookie name cannot be empty or contain control characters');
+    }
+    if (!trimmedDomain || /[\r\n\0]/.test(trimmedDomain)) {
+      throw new Error('Cookie domain cannot be empty or contain control characters');
+    }
+
+    const sanitizedInput: BrowserCookieInput = {
+      ...cookie,
+      name: trimmedName,
+      domain: trimmedDomain,
+    };
+    const effectiveSiteKey = siteKey || resolveSiteKey(sanitizedInput.domain, rt.meta.rules.ssoGroups);
+    if (!effectiveSiteKey) {
+      throw new Error(`Invalid cookie domain: "${trimmedDomain}"`);
+    }
 
     const trackId = this.resolveOrCreateTrackIdForOriginWrite(
       rt,
@@ -11632,21 +11789,25 @@ export class SyncEngine {
 
     // Canonicalize cookie attributes to match Chromium's actual storage semantics
     // (e.g. `__Host-`, `localhost`, IPv4/IPv6, and single-label hosts are ALWAYS hostOnly=true)
-    const effectiveHostOnly = resolveEffectiveHostOnly(cookie.domain, cookie.hostOnly, cookie.name);
-    const effectivePath = cookie.name.startsWith('__Host-') ? '/' : cookie.path || '/';
+    const effectiveHostOnly = resolveEffectiveHostOnly(
+      sanitizedInput.domain,
+      sanitizedInput.hostOnly,
+      sanitizedInput.name,
+    );
+    const effectivePath = sanitizedInput.name.startsWith('__Host-') ? '/' : sanitizedInput.path || '/';
     const effectiveSecure =
-      cookie.name.startsWith('__Host-') ||
-      cookie.name.startsWith('__Secure-') ||
-      cookie.sameSite === 'no_restriction'
+      sanitizedInput.name.startsWith('__Host-') ||
+      sanitizedInput.name.startsWith('__Secure-') ||
+      sanitizedInput.sameSite === 'no_restriction'
         ? true
-        : cookie.secure;
+        : sanitizedInput.secure;
     const normalizedCookie: BrowserCookieInput = {
-      ...cookie,
-      domain: normalizeCookieDomain(cookie.domain, effectiveHostOnly),
+      ...sanitizedInput,
+      domain: normalizeCookieDomain(sanitizedInput.domain, effectiveHostOnly),
       path: effectivePath,
       hostOnly: effectiveHostOnly,
       secure: effectiveSecure,
-      sameSite: cookie.sameSite || 'unspecified',
+      sameSite: sanitizedInput.sameSite || 'unspecified',
     };
 
     const hash = cookieContentCanonicalHash(normalizedCookie);
@@ -11783,9 +11944,15 @@ export class SyncEngine {
       const rt = this.requireUnlockedRuntime();
       let count = 0;
       for (const c of cookies) {
-        const targetSite = siteKey || resolveSiteKey(c.domain, rt.meta.rules.ssoGroups);
+        if (!c || typeof c !== 'object') continue;
+        const name = typeof c.name === 'string' ? c.name.trim() : '';
+        const domain = typeof c.domain === 'string' ? c.domain.trim() : '';
+        if (!name || !domain || /[\r\n\0]/.test(name) || /[\r\n\0]/.test(domain)) {
+          continue;
+        }
+        const targetSite = siteKey || resolveSiteKey(domain, rt.meta.rules.ssoGroups);
         if (!targetSite) continue;
-        await this.upsertCookieInternal(rt, targetSite, c, trackId);
+        await this.upsertCookieInternal(rt, targetSite, { ...c, name, domain }, trackId);
         count += 1;
       }
 
@@ -13352,6 +13519,7 @@ export class SyncEngine {
       const rt = this.requireUnlockedRuntime();
       const nowMs = this.now();
 
+      const prevLocalState = rt.meta.localDevice.state;
       if (deviceId === rt.meta.localDevice.deviceId) {
         rt.meta.localDevice.state = state;
       } else if (rt.meta.remoteDevices[deviceId]) {
@@ -13364,7 +13532,16 @@ export class SyncEngine {
       };
 
       rt.meta.space.status = this.computeStatus(rt);
-      await this.uploadDeviceManifestIfOnline(rt);
+      if (deviceId === rt.meta.localDevice.deviceId && (state === 'removed' || state === 'revoked')) {
+        await this.purgeLocalKeysOnRevocation(rt);
+      } else {
+        await this.uploadDeviceManifestIfOnline(rt, {
+          allowPausedBroadcast:
+            deviceId === rt.meta.localDevice.deviceId &&
+            prevLocalState === 'active' &&
+            state === 'paused',
+        });
+      }
       await this.persistRuntime(rt);
     });
   }
@@ -14454,33 +14631,124 @@ export class SyncEngine {
     return false;
   }
 
+  private async probeRemoteDeviceOverridesWhilePaused(
+    rt: LoadedSpaceRuntime,
+  ): Promise<Device['state']> {
+    try {
+      const devDir = devicesDir(rt.meta.space.opaqueId);
+      const devStats = await rt.client.list(devDir, 1);
+      let etagMap = this.pausedOverrideProbeEtags.get(rt.spaceId);
+      if (!etagMap) {
+        etagMap = new Map<string, string>();
+        this.pausedOverrideProbeEtags.set(rt.spaceId, etagMap);
+      }
+
+      const localDevId = rt.meta.localDevice.deviceId;
+      let mutated = false;
+
+      for (const stat of devStats) {
+        if (stat.isCollection) continue;
+        const fileName = stat.name || extractFilename(stat.path);
+        if (!fileName.endsWith('.enc')) continue;
+        const peerId = fileName.slice(0, -4);
+        if (!peerId || peerId === localDevId) continue;
+        const knownPeerOv = rt.meta.deviceOverrides[peerId]?.state;
+        if (knownPeerOv === 'revoked' || knownPeerOv === 'removed') continue;
+
+        const devPath = deviceFilePath(rt.meta.space.opaqueId, peerId);
+        const cachedEtag = etagMap.get(peerId);
+        const statEtag = normalizeEtag(stat.etag);
+        if (cachedEtag && statEtag && cachedEtag === statEtag) {
+          continue;
+        }
+
+        try {
+          const fetched = await rt.client.getBytes(devPath, { ifNoneMatch: cachedEtag });
+          if (fetched.notModified) {
+            continue;
+          }
+          const { data: manifest, header } = await decryptWithDek<RemoteDeviceManifest>(
+            fetched.bytes,
+            rt.dekKeyring,
+            `${rt.spaceId}|`,
+          );
+          if (header.aad !== buildFileAad(rt.spaceId, header.keyEpoch, 'device', devPath)) {
+            continue;
+          }
+          const resolvedEtag = normalizeEtag(fetched.etag) ?? statEtag;
+          if (resolvedEtag) {
+            etagMap.set(peerId, resolvedEtag);
+          }
+
+          if (manifest.device.state === 'revoked' || manifest.device.state === 'removed') {
+            continue;
+          }
+
+          const override = manifest.deviceOverrides?.[localDevId];
+          if (override) {
+            const existingOv = rt.meta.deviceOverrides[localDevId];
+            if (!existingOv || override.updatedAt > existingOv.updatedAt) {
+              rt.meta.deviceOverrides[localDevId] = override;
+              if (override.name) rt.meta.localDevice.name = override.name;
+              if (override.state) rt.meta.localDevice.state = override.state;
+              mutated = true;
+            }
+          }
+        } catch {
+          // Ignore unreadable or transient peer manifest errors during paused probe
+        }
+      }
+
+      if (mutated) {
+        if (this.isLocalDeviceRevokedOrRemoved(rt)) {
+          await this.purgeLocalKeysOnRevocation(rt);
+          this.pausedOverrideProbeEtags.delete(rt.spaceId);
+        } else if (rt.meta.localDevice.state === 'active') {
+          rt.meta.manifestDirty = true;
+          this.pausedOverrideProbeEtags.delete(rt.spaceId);
+        }
+        rt.meta.space.status = this.computeStatus(rt);
+        await this.persistRuntime(rt);
+      }
+    } catch {
+      // Remain safely paused on transient network/listing error
+    }
+    return rt.meta.localDevice.state;
+  }
+
+  private async writeSnapshotToCurrentClientInternal(
+    rt: LoadedSpaceRuntime,
+  ): Promise<{ snapshotId: string }> {
+    const dek = this.getCurrentDek(rt);
+    const nowMs = this.now();
+    const snapshotId = `snap_${String(nowMs).padStart(14, '0')}_${bytesToHex(generateRandomBytes(4))}`;
+
+    const payload = this.buildSyncableSnapshotPayload(rt, snapshotId, nowMs);
+    const p = snapshotFilePath(rt.meta.space.opaqueId, snapshotId);
+    const aad = buildFileAad(rt.spaceId, rt.meta.space.keyEpoch, 'snapshot', p);
+    const encrypted = await encryptWithDek(payload, dek, rt.meta.space.keyEpoch, aad, {
+      compress: rt.meta.space.settings.compression,
+      encoding: rt.meta.space.settings.payloadEncoding,
+    });
+
+    await rt.client.putBytes(p, encrypted, {
+      ifNoneMatchStar: true,
+      contentType: 'application/octet-stream',
+    });
+
+    rt.meta.lastSnapshotId = snapshotId;
+    rt.meta.localDevice.checkpoint.lastSnapshotId = snapshotId;
+    await this.uploadCheckpoint(rt);
+    return { snapshotId };
+  }
+
   async createSnapshot(): Promise<{ snapshotId: string }> {
     await this.ensureInitialized();
     return this.enqueueOp(async () => {
       const rt = this.requireUnlockedRuntime();
-      const dek = this.getCurrentDek(rt);
-      const nowMs = this.now();
-      const snapshotId = `snap_${String(nowMs).padStart(14, '0')}_${bytesToHex(generateRandomBytes(4))}`;
-
-      const payload = this.buildSyncableSnapshotPayload(rt, snapshotId, nowMs);
-      const p = snapshotFilePath(rt.meta.space.opaqueId, snapshotId);
-      const aad = buildFileAad(rt.spaceId, rt.meta.space.keyEpoch, 'snapshot', p);
-      const encrypted = await encryptWithDek(payload, dek, rt.meta.space.keyEpoch, aad, {
-        compress: rt.meta.space.settings.compression,
-        encoding: rt.meta.space.settings.payloadEncoding,
-      });
-
-      await rt.client.putBytes(p, encrypted, {
-        ifNoneMatchStar: true,
-        contentType: 'application/octet-stream',
-      });
-
-      rt.meta.lastSnapshotId = snapshotId;
-      rt.meta.localDevice.checkpoint.lastSnapshotId = snapshotId;
-      await this.uploadCheckpoint(rt);
+      const res = await this.writeSnapshotToCurrentClientInternal(rt);
       await this.persistRuntime(rt);
-
-      return { snapshotId };
+      return res;
     });
   }
 

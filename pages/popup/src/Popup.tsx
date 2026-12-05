@@ -349,7 +349,15 @@ const Popup = () => {
         errorCode?: string;
       }>({ type: 'SYNC_NOW' });
       if (res?.errorMessage) {
-        toast.warning(`云端暂时繁忙，已加入后台自动重试：${res.errorMessage}`);
+        if (
+          res.errorCode === 'SESSION_LOCKED' ||
+          res.errorCode === 'ERR_DECRYPT_FAILED' ||
+          res.errorCode === 'DEVICE_REVOKED'
+        ) {
+          toast.warning(res.errorMessage);
+        } else {
+          toast.warning(`云端暂时繁忙，已加入后台自动重试：${res.errorMessage}`);
+        }
       } else {
         const applied = res?.appliedCookies ?? 0;
         const refreshHint = applied > 0 && !settings?.autoRefresh ? '，刷新对应网页即可生效' : '';
@@ -377,7 +385,15 @@ const Popup = () => {
         errorCode?: string;
       }>({ type: 'SYNC_NOW', siteKey, direction });
       if (res?.errorMessage) {
-        toast.warning(`${siteKey} 暂时无法连接云端，将在后台自动重试：${res.errorMessage}`);
+        if (
+          res.errorCode === 'SESSION_LOCKED' ||
+          res.errorCode === 'ERR_DECRYPT_FAILED' ||
+          res.errorCode === 'DEVICE_REVOKED'
+        ) {
+          toast.warning(res.errorMessage);
+        } else {
+          toast.warning(`${siteKey} 暂时无法连接云端，将在后台自动重试：${res.errorMessage}`);
+        }
       } else {
         const applied = res?.appliedCookies ?? 0;
         const refreshHint = applied > 0 && !settings?.autoRefresh ? '，刷新页面即可生效' : '';
