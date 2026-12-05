@@ -109,8 +109,8 @@ importers:
         specifier: workspace:*
         version: link:../packages/storage
       p-timeout:
-        specifier: ^6.1.4
-        version: 6.1.4
+        specifier: ^8.1.0
+        version: 8.1.0
       webextension-polyfill:
         specifier: ^0.12.0
         version: 0.12.0
@@ -205,8 +205,8 @@ importers:
         specifier: workspace:*
         version: link:../storage
       p-timeout:
-        specifier: ^6.1.4
-        version: 6.1.4
+        specifier: ^8.1.0
+        version: 8.1.0
     devDependencies:
       '@sessionmesh/tsconfig':
         specifier: workspace:*
@@ -3501,9 +3501,9 @@ packages:
     resolution: {integrity: sha512-LaNjtRWUBY++zB5nE/NwcaoMylSPk+S+ZHNB1TzdbMJMny6dynpAGt7X/tl/QYq3TIeE6nxHppbo2LGymrG5Pw==}
     engines: {node: '>=10'}
 
-  p-timeout@6.1.4:
-    resolution: {integrity: sha512-MyIV3ZA/PmyBN/ud8vV9XzwTrNtR4jFrObymZYnZqMmW0zA8Z17vnT0rBgFE/TlohB+YCHqXMgZzb3Csp49vqg==}
-    engines: {node: '>=14.16'}
+  p-timeout@8.1.0:
+    resolution: {integrity: sha512-vajKtRMD6MqeaVhwkUVwoFTBEXwxn4MDUV9M1A8FNG5KS7Tg3nN0a9RrKjGYI8LApm0zHHcGSo6JTFD+2jzrmA==}
+    engines: {node: '>=22'}
 
   package-json-from-dist@1.0.0:
     resolution: {integrity: sha512-dATvCeZN/8wQsGywez1mzHtTlP22H8OEfPrVMLNr4/eGa+ijtLn/6M5f0dY8UKNrC2O9UCU6SSoG3qRKnt7STw==}
@@ -7375,7 +7375,7 @@ snapshots:
     dependencies:
       p-limit: 3.1.0
 
-  p-timeout@6.1.4: {}
+  p-timeout@8.1.0: {}
 
   package-json-from-dist@1.0.0: {}
 
