@@ -1956,9 +1956,7 @@ export class SyncEngine {
     if (explicitInitialSet?.has(siteKey)) {
       return true;
     }
-    if (rt.meta.space.settings.syncScopeMode !== 'managed_only') {
-      return true;
-    }
+    // Hardening: always managed_only; all_sites mode is disabled in this fork.
     const hasRemoteTrack = Object.values(rt.tracks).some(
       (t) => t.siteKey === siteKey && !t.ephemeral?.localOnly,
     );
@@ -4262,6 +4260,9 @@ export class SyncEngine {
     rt.meta.space.settings = {
       ...rt.meta.space.settings,
       ...patch,
+      // Hardening: all_sites and unlocked DEK persistence cannot be re-enabled.
+      syncScopeMode: 'managed_only',
+      sessionLockEnabled: true,
       devicePolicies:
         patch.devicePolicies !== undefined
           ? { ...patch.devicePolicies }

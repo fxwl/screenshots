@@ -213,7 +213,7 @@ export function OnboardingWizard({
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [refreshProtection, setRefreshProtection] = useState(true);
   const [lowFrequencyMode, setLowFrequencyMode] = useState(false);
-  const [sessionLockEnabled, setSessionLockEnabled] = useState(false);
+  const [sessionLockEnabled, setSessionLockEnabled] = useState(true);
   const [joiningSpace, setJoiningSpace] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
 
@@ -1543,20 +1543,6 @@ export function OnboardingWizard({
                           </div>
                           <p className="mt-1 text-[11px] text-muted-foreground">
                             只同步您在下一步勾选或平时手动开启的网站，不上传无关浏览记录。
-                          </p>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setSyncScopeMode('all_sites')}
-                          className={`rounded-xl border p-3 text-left transition-all ${
-                            syncScopeMode === 'all_sites'
-                              ? 'border-primary bg-primary/8 ring-1 ring-primary/40'
-                              : 'border-border bg-background'
-                          }`}>
-                          <div className="text-xs font-semibold text-foreground">全站自动同步（黑名单除外）</div>
-                          <p className="mt-1 text-[11px] text-muted-foreground">
-                            自动同步所有访问网站的登录状态，无需逐个挑站。
                           </p>
                         </button>
                       </div>

@@ -66,7 +66,7 @@ const INITIAL_SPACE_SETTINGS: SpaceSettings = {
   compression: true,
   lowFrequencyMode: false,
   filterAnalyticsNoiseCookies: true,
-  sessionLockEnabled: false,
+  sessionLockEnabled: true,
   keepSessionCookiesAlive: false,
   syncScopeMode: 'managed_only',
   syncTimingMode: 'on_page_leave',
@@ -338,21 +338,6 @@ export function PolicyAdvancedTab({ status, onRefreshStatus }: PolicyAdvancedTab
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 只同步你主动开启或云端已添加的网站，日常随意浏览的网页绝不采集上传。
-              </p>
-            </button>
-
-            <button
-              type="button"
-              disabled={savingKey === 'syncScopeMode' || status.locked}
-              onClick={() => void patchSetting('syncScopeMode', 'all_sites', '全站自动同步')}
-              className={`rounded-xl border p-3.5 text-left transition-all ${
-                effectiveSyncScopeMode === 'all_sites'
-                  ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/40'
-                  : 'border-border bg-background hover:border-primary/40'
-              }`}>
-              <div className="text-xs font-semibold text-foreground">全站自动同步（排除列表除外）</div>
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                自动同步浏览器中除排除黑名单外的所有网站登录状态，免去逐个网站手动开启。
               </p>
             </button>
           </div>
