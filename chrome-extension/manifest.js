@@ -107,13 +107,6 @@ const manifest = Object.assign(
         },
         description: '__MSG_cmdSyncCurrentSite__',
       },
-      'copy-current-curl': {
-        suggested_key: {
-          default: 'Alt+Shift+C',
-          mac: 'Alt+Shift+C',
-        },
-        description: '__MSG_cmdCopyCurrentCurl__',
-      },
     },
   },
   !isFirefox && { side_panel: { ...sidePanelConfig.side_panel } },

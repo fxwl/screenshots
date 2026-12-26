@@ -89,10 +89,6 @@ const COMMAND_METADATA: Record<string, { title: string; description: string }> =
     title: '立即同步当前网站',
     description: '对当前标签页所属网站立即执行双向同步',
   },
-  'copy-current-curl': {
-    title: '复制当前页 curl Cookie',
-    description: '将当前页面匹配的有效 Cookie 导出为 curl 命令并复制',
-  },
 };
 
 const BADGE_DISPLAY_OPTIONS: Array<{

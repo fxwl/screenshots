@@ -1475,26 +1475,6 @@ registerCommandShortcutsListener({
       console.warn('SessionMesh shortcut syncCurrentSite failed:', err);
     }
   },
-  onCopyCurrentCurl: async tab => {
-    if (!tab?.url || !isSyncableHttpUrl(tab.url) || tab.id === undefined) return;
-    try {
-      const engine = await ensureEngineReady();
-      const res = await engine.exportDebugState({
-        targetUrl: tab.url,
-        format: 'curl',
-      });
-      const isEn = localeStorage.resolve() === 'en';
-      await browserAdapter.copyTextInTab(
-        tab.id,
-        res.content,
-        isEn
-          ? `Copied cURL for ${res.siteKey} (contains live session)`
-          : `已复制 ${res.siteKey} 的 cURL 命令（含敏感登录态，切勿外泄）`,
-      );
-    } catch (err) {
-      console.warn('SessionMesh shortcut copyCurrentCurl failed:', err);
-    }
-  },
 });
 
 // Rebuild right-click menus and refresh toolbar badge tooltips whenever UI language changes

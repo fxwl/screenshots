@@ -4,7 +4,6 @@ export const COMMAND_IDS = {
   ROTATE_NEXT: 'rotate-account-next',
   ROTATE_PREV: 'rotate-account-prev',
   SYNC_SITE: 'sync-current-site',
-  COPY_CURL: 'copy-current-curl',
 } as const;
 
 export const PENDING_TOAST_SESSION_KEY = 'sessionmesh_pending_account_toasts_v1';
@@ -19,7 +18,6 @@ type PendingToastMap = Record<string, StoredPendingToast>;
 export interface CommandShortcutsHandlers {
   onRotateAccount: (direction: 'next' | 'prev', tab?: chrome.tabs.Tab) => Promise<void>;
   onSyncCurrentSite: (tab?: chrome.tabs.Tab) => Promise<void>;
-  onCopyCurrentCurl: (tab?: chrome.tabs.Tab) => Promise<void>;
 }
 
 const memoryFallbackToasts = new Map<string, StoredPendingToast>();
@@ -201,9 +199,6 @@ export function registerCommandShortcutsListener(handlers: CommandShortcutsHandl
           break;
         case COMMAND_IDS.SYNC_SITE:
           await handlers.onSyncCurrentSite(activeTab);
-          break;
-        case COMMAND_IDS.COPY_CURL:
-          await handlers.onCopyCurrentCurl(activeTab);
           break;
         default:
           break;
