@@ -227,6 +227,8 @@ export type SessionMeshCommand =
       type: 'CONTENT_PAGE_MOUNTED';
       origin: string;
       items: Record<string, string>;
+      /** Hardening probe: ask managed status before reading any storage; do not ingest. */
+      probeOnly?: boolean;
       sessionItems?: Record<string, string>;
     }
   | {

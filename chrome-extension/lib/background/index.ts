@@ -1259,7 +1259,9 @@ async function executeCommand(cmd: SessionMeshCommand, sender?: chrome.runtime.M
     }
 
     case 'CONTENT_PAGE_MOUNTED': {
-      await engine.ingestLocalStorageSnapshot(cmd.origin, cmd.items);
+      if (!cmd.probeOnly) {
+        await engine.ingestLocalStorageSnapshot(cmd.origin, cmd.items);
+      }
       if (cmd.sessionItems) {
         await engine.ingestSessionStorageSnapshot(cmd.origin, cmd.sessionItems);
       }

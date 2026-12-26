@@ -50,6 +50,8 @@ export interface AccountSwitchToastPayload {
 
 export interface ContentPageMountConfig {
   acknowledged: boolean;
+  /** Hardening: true only if user opted this site in; content script must not read storage otherwise. */
+  managed?: boolean;
   syncSessionStorage?: boolean;
   sessionStorageKeyAllowlist?: string[];
   syncIndexedDb?: boolean;

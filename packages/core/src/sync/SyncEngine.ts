@@ -7956,6 +7956,7 @@ export class SyncEngine {
 
   async getPageMountConfig(origin: string): Promise<{
     acknowledged: boolean;
+    managed: boolean;
     syncSessionStorage: boolean;
     sessionStorageKeyAllowlist?: string[];
     syncIndexedDb: boolean;
@@ -7974,6 +7975,7 @@ export class SyncEngine {
     ) {
       return {
         acknowledged: true,
+        managed: false,
         syncSessionStorage: false,
         syncIndexedDb: false,
         indexedDbMaxTotalBytes: DEFAULT_INDEXEDDB_MAX_TOTAL_BYTES,
@@ -8017,6 +8019,7 @@ export class SyncEngine {
 
     return {
       acknowledged: true,
+      managed: managed || envSourceNeedsSs,
       syncSessionStorage,
       sessionStorageKeyAllowlist: policy.sessionStorageKeyAllowlist,
       syncIndexedDb,

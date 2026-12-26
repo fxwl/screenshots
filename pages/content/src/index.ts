@@ -38,8 +38,24 @@ function bootstrapContentScript(): void {
   const idbBridge = new IndexedDbBridge();
   const reloadGuard = new PageReloadGuard();
 
+  let managedSite = false;
+  let monitorsStarted = false;
+  const startMonitors = (): void => {
+    if (monitorsStarted) return;
+    monitorsStarted = true;
+    lsMonitor.init();
+    ssMonitor.init();
+    idbBridge.init();
+  };
+
   const applyMountConfig = (cfg: ContentPageMountConfig | null): void => {
     if (!cfg) return;
+    // Hardening: only read localStorage/sessionStorage/IndexedDB on sites
+    // the user explicitly opted into. Unmanaged sites never start monitors.
+    if (cfg.managed) {
+      managedSite = true;
+      startMonitors();
+    }
     ssMonitor.configure({
       enabled: Boolean(cfg.syncSessionStorage),
       keyAllowlist: cfg.sessionStorageKeyAllowlist,
@@ -96,16 +112,16 @@ function bootstrapContentScript(): void {
     lsInternal.sendToBackground = sendCommandWithConfigHandling;
   }
 
-  lsMonitor.init();
-  ssMonitor.init();
-  idbBridge.init();
   reloadGuard.init();
 
+  // Ask background whether this origin is managed BEFORE reading any
+  // storage; monitors start only on a managed=true mount config.
   if (!mountReported) {
     sendCommandWithConfigHandling({
       type: 'CONTENT_PAGE_MOUNTED',
       origin: window.location.origin,
       items: {},
+      probeOnly: true,
     });
   }
 
@@ -121,22 +137,27 @@ function bootstrapContentScript(): void {
     const cmd = message as ContentScriptCommand;
     switch (cmd.type) {
       case 'CS_GET_LOCAL_STORAGE': {
+        if (!managedSite) { sendResponse({ available: false, items: {}, reason: 'unmanaged_site' }); return; }
         sendResponse(lsMonitor.handleGetLocalStorage(cmd.origin));
         return;
       }
       case 'CS_APPLY_LOCAL_STORAGE': {
+        if (!managedSite) { sendResponse({ available: false, applied: false, reason: 'unmanaged_site' }); return; }
         sendResponse(lsMonitor.handleApplyLocalStorage(cmd.origin, cmd.mutations));
         return;
       }
       case 'CS_GET_SESSION_STORAGE': {
+        if (!managedSite) { sendResponse({ available: false, items: {}, reason: 'unmanaged_site' }); return; }
         sendResponse(ssMonitor.handleGetSessionStorage(cmd.origin));
         return;
       }
       case 'CS_APPLY_SESSION_STORAGE': {
+        if (!managedSite) { sendResponse({ available: false, applied: false, reason: 'unmanaged_site' }); return; }
         sendResponse(ssMonitor.handleApplySessionStorage(cmd.origin, cmd.mutations));
         return;
       }
       case 'CS_INSPECT_INDEXED_DB': {
+        if (!managedSite) { sendResponse({ available: false, applied: false, reason: 'unmanaged_site' }); return; }
         void idbBridge
           .handleInspectIndexedDb(cmd.origin)
           .then(res => sendResponse(res))
@@ -150,6 +171,7 @@ function bootstrapContentScript(): void {
         return true;
       }
       case 'CS_GET_INDEXED_DB_RECORDS': {
+        if (!managedSite) { sendResponse({ available: false, applied: false, reason: 'unmanaged_site' }); return; }
         void idbBridge
           .handleGetIndexedDbRecords(cmd.origin, cmd.targets, cmd.maxTotalBytes)
           .then(res => sendResponse(res))
@@ -164,6 +186,7 @@ function bootstrapContentScript(): void {
         return true;
       }
       case 'CS_APPLY_INDEXED_DB_MUTATIONS': {
+        if (!managedSite) { sendResponse({ available: false, applied: false, reason: 'unmanaged_site' }); return; }
         void idbBridge
           .handleApplyIndexedDbMutations(cmd.origin, cmd.mutations, cmd.clearStores)
           .then(res => sendResponse(res))
